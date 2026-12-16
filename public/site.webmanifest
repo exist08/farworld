@@ -1,0 +1,27 @@
+{
+  "name": "Farworld",
+  "short_name": "Farworld",
+  "description": "Endless 3D driving game in the browser. Swap cars mid-corner, change the weather as you go, and drive a procedurally generated road that never ends.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#12604c",
+  "theme_color": "#12604c",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

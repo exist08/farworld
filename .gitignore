@@ -1,0 +1,8 @@
+node_modules
+dist
+*.local
+.DS_Store
+# original car downloads: only needed to re-run scripts/prepare-cars.mjs
+/models
+# screenshots saved here by the Claude app
+/Claude outputs
