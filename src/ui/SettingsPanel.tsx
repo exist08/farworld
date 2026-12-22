@@ -128,6 +128,7 @@ function CreditsPage() {
         })}
       </ul>
       <p>The landscape, textures and sounds were made for this game.</p>
+      <p><a href="about/" target="_blank" rel="noopener">About Farworld</a> has the full credits, the controls and answers to common questions.</p>
     </div>
   )
 }

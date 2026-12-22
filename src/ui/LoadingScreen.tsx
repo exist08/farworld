@@ -29,6 +29,7 @@ export function LoadingScreen() {
             </div>
           </>
         )}
+        <a className="title-link" href="about/">About Farworld</a>
       </div>
     </div>
   )

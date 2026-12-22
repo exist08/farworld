@@ -182,6 +182,9 @@ input[type='checkbox']:checked::before { transform: translateX(22px); background
 .title h1 { font-size: clamp(52px, 9vw, 124px); font-weight: 900; line-height: 0.86; letter-spacing: -0.045em; text-wrap: balance; }
 .title-sub { margin: 22px 0 20px; font-size: 19px; max-width: 46ch; min-height: 1.4em; }
 .title .go { font-size: 20px; min-height: 56px; padding: 4px 28px 0; }
+.title-link { display: inline-block; margin-top: 18px; padding: 6px 0 4px; color: var(--soft); font-weight: 600; text-underline-offset: 4px; }
+.title .go + .title-link { margin-left: 22px; }
+@media (hover: hover) { .title-link:hover { color: var(--paint); } }
 .paint { height: 10px; background: repeating-linear-gradient(90deg, rgb(244 242 232 / 0.2) 0 44px, transparent 44px 72px); }
 .paint div { height: 100%; background: repeating-linear-gradient(90deg, var(--paint) 0 44px, transparent 44px 72px); transition: width 0.25s linear; }
 

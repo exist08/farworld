@@ -3,8 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Farworld</title>
-    <meta name="description" content="Endless 3D driving game in the browser. Swap cars mid-corner, change the weather as you go, and drive a procedurally generated road that never ends." />
+    <title>Farworld: Endless 3D Driving Game in Your Browser</title>
+    <meta name="description" content="Free endless 3D driving game in your browser, with no download. Swap cars mid-corner, change the weather and drive a generated road that never ends." />
+    <link rel="canonical" href="https://farworld.netlify.app/" />
     <meta name="theme-color" content="#12604c" />
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -14,14 +15,44 @@
     <meta name="google-site-verification" content="R0NxCkczKcnaLx33ovXJJ5X6g0ceEaACM_KtEIbPQLo" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Farworld" />
-    <meta property="og:title" content="Farworld" />
-    <meta property="og:description" content="Endless 3D driving game in the browser. Swap cars mid-corner, change the weather as you go, and drive a procedurally generated road that never ends." />
+    <meta property="og:title" content="Farworld: Endless 3D Driving Game" />
+    <meta property="og:description" content="Free endless 3D driving game in your browser, with no download. Swap cars mid-corner, change the weather and drive a generated road that never ends." />
     <meta property="og:url" content="https://farworld.netlify.app/" />
     <meta property="og:image" content="https://farworld.netlify.app/og.jpg" />
     <meta property="og:image:width" content="1280" />
     <meta property="og:image:height" content="640" />
     <meta property="og:image:alt" content="A car driving down a winding country road in Farworld" />
     <meta name="twitter:card" content="summary_large_image" />
+    <!-- tells Google the site is called Farworld, not Netlify -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "name": "Farworld",
+            "alternateName": ["Farworld Game", "farworld.netlify.app"],
+            "url": "https://farworld.netlify.app/"
+          },
+          {
+            "@type": "VideoGame",
+            "name": "Farworld",
+            "url": "https://farworld.netlify.app/",
+            "description": "Free endless 3D driving game in your browser, with no download. Swap cars mid-corner, change the weather and drive a generated road that never ends.",
+            "image": "https://farworld.netlify.app/og.jpg",
+            "genre": ["Driving", "Simulation"],
+            "gamePlatform": "Web browser",
+            "applicationCategory": "GameApplication",
+            "operatingSystem": "Any",
+            "playMode": "SinglePlayer",
+            "isAccessibleForFree": true,
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+            "author": { "@type": "Person", "name": "exist08", "url": "https://github.com/exist08" },
+            "sameAs": ["https://github.com/exist08/farworld"]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
