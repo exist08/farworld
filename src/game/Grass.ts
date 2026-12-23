@@ -64,7 +64,7 @@ export class Grass {
       vert: [
         [
           '#include <uv_vertex>',
-          `#include <uv_vertex>\n vCell = floor(iB.w * .1 + .001); vMapUv = vec2((vCell + uv.x * .985 + .0075) * .25, uv.y);`,
+          `#include <uv_vertex>\n vCell = floor(iB.w * .1 + .001); vMapUv = vec2(((vCell > 3.5 ? 2. : vCell) + uv.x * .985 + .0075) * .25, uv.y);`,
         ],
         [
           '#include <begin_vertex>',
@@ -97,7 +97,7 @@ export class Grass {
             vec3 c = vTint * (.28 + 1.55 * l) * mix(.5, 1.12, vH);
             // petals are painted pure white in the atlas
             float petal = step(1.5, vCell) * smoothstep(.86, .97, min(t.r, t.g));
-            c = mix(c, vCell < 2.5 ? vec3(.86, .87, .84) : vec3(.92, .62, .05), petal);
+            c = mix(c, vCell < 2.5 ? vec3(.86, .87, .84) : vCell < 3.5 ? vec3(.92, .62, .05) : vec3(.86, .6, .68), petal);
             c = mix(c * (1. - .25 * uWet), vec3(.80, .85, .92) * (.45 + .6 * l), uSnow * smoothstep(.15, .75, vH + l * .3) * .92);
             diffuseColor = vec4(c, t.a * (1. + mip * .3));
           }`,
@@ -124,6 +124,12 @@ export class Grass {
     this.per = Math.min(GRASS_MAX, per)
     this.mesh.visible = reach > 0
     this.clear()
+  }
+
+  /** Start over with a new world from a new worker. */
+  rebind(worker: WorldWorker) {
+    this.clear()
+    this.worker = worker
   }
 
   private clear() {

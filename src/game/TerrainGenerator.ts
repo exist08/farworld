@@ -216,6 +216,22 @@ export class TerrainGenerator {
     }
   }
 
+  /** A new world: drop every tile and take requests to the new worker. */
+  rebind(worker: WorldWorker) {
+    for (const t of this.tiles.values()) {
+      this.worker.cancel(t.key)
+      if (t.mesh) {
+        this.group.remove(t.mesh)
+        t.mesh.visible = false
+        this.pool.push(t.mesh)
+      }
+    }
+    this.tiles.clear()
+    this.visible = []
+    this.worker = worker
+    this.reset()
+  }
+
   /** Forget the old place entirely (used when travelling to another biome). */
   reset() {
     this.dirty = true

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { clamp, mulberry } from '../core/noise'
-import { KIND } from './landscape'
+import { KIND } from './kinds'
 
 /*
  * Plants and rocks, grown from a seed. Each is one geometry with up to three material groups:
@@ -110,6 +110,10 @@ interface BroadSpec {
   up: number
   droop?: number
   lobes?: number
+  /** darkens the bark (cherries are near-black) */
+  tone?: number
+  /** how much longer than wide drooping cards are */
+  stretch?: number
 }
 
 function broadleaf(s: BroadSpec): THREE.BufferGeometry {
@@ -128,7 +132,7 @@ function broadleaf(s: BroadSpec): THREE.BufferGeometry {
     trunk.push(v3(lean.x * t * top * 2 + 0.12 * Math.sin(t * 5 + s.seed), top * t - 0.3 * (i === 0 ? 1 : 0), lean.z * t * top * 2 + 0.1 * Math.cos(t * 4)))
     tr.push(s.radius * (1 - 0.42 * t) * (i === 0 ? 1.55 : i === 1 ? 1.08 : 1))
   }
-  b.tube(trunk, tr, 8, s.bark)
+  b.tube(trunk, tr, 8, s.bark, 0, s.tone ?? 1)
   const tips: V[] = []
   const inside = (p: V) => {
     const d = p.clone().sub(centre)
@@ -150,7 +154,7 @@ function broadleaf(s: BroadSpec): THREE.BufferGeometry {
       rads.push(Math.max(0.018, rad * (1 - (0.62 * i) / n)))
       if (depth > 0) tips.push(p.clone())
     }
-    b.tube(path, rads, depth === 0 ? 5 : 3, s.bark, 0, depth > 0 ? 0.8 : 0.92)
+    b.tube(path, rads, depth === 0 ? 5 : 3, s.bark, 0, (depth > 0 ? 0.8 : 0.92) * (s.tone ?? 1))
     if (depth < 2) {
       const k = depth === 0 ? 4 : 2
       for (let i = 0; i < k; i++) {
@@ -206,16 +210,16 @@ function broadleaf(s: BroadSpec): THREE.BufferGeometry {
     const sz = rr(s.size[0], s.size[1]) * 0.5
     const ao = clamp(0.66 + 0.26 * ya + 0.22 * ((c.y - centre.y) / s.crown[1]) - 0.7 * buried, 0.26, 1.1)
     // shade from a point between the lobe's middle and the whole crown's
-    b.card(c, R.multiplyScalar(sz), Up.multiplyScalar(sz * (s.droop ? 1.35 : 1)), s.cell, l.c.clone().lerp(centre, 0.35).add(v3(0, -0.6, 0)), ao)
+    b.card(c, R.multiplyScalar(sz), Up.multiplyScalar(sz * (s.droop ? s.stretch ?? 1.35 : 1)), s.cell, l.c.clone().lerp(centre, 0.35).add(v3(0, -0.6, 0)), ao)
   }
   return b.build()
 }
 
-function spruce(seed: number, H: number, R: number, levels: number, cell: number, bare: number): THREE.BufferGeometry {
+function spruce(seed: number, H: number, R: number, levels: number, cell: number, bare: number, bark: number | [number, number, number] = 0.8): THREE.BufferGeometry {
   const r = mulberry(seed)
   const rr = (a: number, b: number) => a + (b - a) * r()
   const b = new Builder()
-  b.tube([v3(0, -0.3, 0), v3(0, 0.6, 0), v3(0.03, H * 0.5, 0.02), v3(0, H * 0.97, 0)], [H * 0.021, H * 0.016, H * 0.009, 0.015], 6, 0, 0, 0.8)
+  b.tube([v3(0, -0.3, 0), v3(0, 0.6, 0), v3(0.03, H * 0.5, 0.02), v3(0, H * 0.97, 0)], [H * 0.021, H * 0.016, H * 0.009, 0.015], 6, 0, 0, bark)
   for (let l = 0; l < levels; l++) {
     const t = l / (levels - 1)
     const y = H * (bare + (0.975 - bare) * Math.pow(t, 0.9))
@@ -377,6 +381,98 @@ function cactus(): THREE.BufferGeometry {
   return b.build()
 }
 
+/** A clump of bamboo: tall jointed canes leaning out, leaves on their upper halves */
+function bamboo(seed: number): THREE.BufferGeometry {
+  const r = mulberry(seed)
+  const rr = (a: number, b: number) => a + (b - a) * r()
+  const b = new Builder()
+  const n = 9
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * Math.PI * 2 + rr(-0.4, 0.4)
+    const d = rr(0.1, 0.9)
+    const H = rr(12.5, 18)
+    const lean = rr(0.03, 0.12)
+    const rad = rr(0.055, 0.09)
+    const path: V[] = []
+    const rads: number[] = []
+    const segs = 10
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs
+      const off = d + lean * H * t + 0.9 * lean * H * t * t * t
+      path.push(v3(Math.cos(a) * off, -0.3 + H * t, Math.sin(a) * off))
+      // a slight swelling at every node
+      rads.push(rad * (1 - 0.55 * t) * (i % 2 === 0 ? 1.08 : 0.96))
+    }
+    const g = rr(0.75, 1)
+    b.tube(path, rads, 5, 1, 0, [0.48 * g, 0.62 * g, 0.26 * g])
+    const top = path[segs]
+    const centre = path[Math.floor(segs * 0.6)]
+    for (let i = 0; i < 15; i++) {
+      const t = rr(0.45, 1)
+      const p = path[Math.round(t * segs)].clone().add(v3(rr(-0.7, 0.7), rr(-0.4, 0.3), rr(-0.7, 0.7)))
+      const az = r() * Math.PI * 2
+      const dir = v3(Math.cos(az), rr(-0.5, 0.1), Math.sin(az)).normalize()
+      const side = v3(-Math.sin(az), rr(-0.3, 0.3), Math.cos(az)).normalize()
+      const L = rr(0.85, 1.3) * (1.2 - 0.4 * t)
+      b.card(p, dir.multiplyScalar(L), side.multiplyScalar(L * 0.7), 2, centre, clamp(0.6 + 0.45 * t, 0.5, 1.05), L * 0.25)
+    }
+    b.card(top, v3(0.5, 0, 0), v3(0, 0.6, 0), 2, centre, 1.05)
+  }
+  return b.build()
+}
+
+/** A trained black pine: a twisting trunk and flat clouds of needles on level branches */
+function kuromatsu(seed: number): THREE.BufferGeometry {
+  const r = mulberry(seed)
+  const rr = (a: number, b: number) => a + (b - a) * r()
+  const b = new Builder()
+  const H = 9
+  const trunk = [v3(0, -0.3, 0), v3(0.3, 1.6, 0.1), v3(-0.25, 3.4, 0.3), v3(0.5, 5.4, 0.1), v3(0.2, 7.2, -0.3), v3(0.6, H, -0.2)]
+  b.tube(trunk, [0.42, 0.32, 0.26, 0.2, 0.13, 0.05], 8, 0, 0, [0.62, 0.48, 0.4])
+  const pads = 8
+  for (let k = 0; k < pads; k++) {
+    const t = k / (pads - 1)
+    const y = 3.2 + t * 5.6
+    const a = k * 2.39 + rr(-0.3, 0.3)
+    const L = (3.6 - 2.2 * t) * rr(0.8, 1.15)
+    const s = trunk[Math.min(5, 1 + Math.floor(t * 4))].clone()
+    s.y = y - 0.3
+    const e = s.clone().add(v3(Math.cos(a) * L, rr(-0.2, 0.4), Math.sin(a) * L))
+    b.tube([s, s.clone().lerp(e, 0.5).add(v3(0, 0.2, 0)), e], [0.12, 0.08, 0.04], 5, 0, 0, [0.55, 0.42, 0.35])
+    // the pad: cards lying nearly flat, layered
+    const R = (1.5 - 0.5 * t) * rr(0.85, 1.15)
+    for (let i = 0; i < 16; i++) {
+      const q = r() * Math.PI * 2
+      const dd = Math.sqrt(r()) * R * 0.75
+      const p = e.clone().add(v3(Math.cos(q) * dd, rr(-0.12, 0.3), Math.sin(q) * dd))
+      const right = v3(Math.cos(q + 1.2), rr(-0.15, 0.15), Math.sin(q + 1.2)).normalize().multiplyScalar(R * rr(0.55, 0.8))
+      const fwd = v3(Math.cos(q + 2.8), rr(0.1, 0.45), Math.sin(q + 2.8)).normalize().multiplyScalar(R * rr(0.45, 0.65))
+      b.card(p, right, fwd, 3, e.clone().add(v3(0, -0.8, 0)), clamp(0.6 + 0.3 * t + (p.y - e.y) * 0.6, 0.45, 1.05))
+    }
+  }
+  return b.build()
+}
+
+/** A clipped azalea: a low dome of small leaves */
+function tsutsuji(seed: number): THREE.BufferGeometry {
+  const r = mulberry(seed)
+  const rr = (a: number, b: number) => a + (b - a) * r()
+  const b = new Builder()
+  const c = v3(0, 0.1, 0)
+  for (let i = 0; i < 34; i++) {
+    const a = r() * 6.283
+    const y = rr(0.05, 1)
+    const q = Math.sqrt(1 - y * y * 0.8)
+    const p = v3(Math.cos(a) * q * 0.75, 0.12 + y * 0.62, Math.sin(a) * q * 0.75)
+    const f = p.clone().sub(c).normalize().add(v3(rr(-0.4, 0.4), rr(0, 0.5), rr(-0.4, 0.4))).normalize()
+    const right = v3(0, 1, 0).cross(f).normalize()
+    const up = f.clone().cross(right)
+    const s = rr(0.36, 0.5)
+    b.card(p, right.multiplyScalar(s), up.multiplyScalar(s), 7, v3(0, -0.3, 0), clamp(0.5 + 0.55 * y, 0.4, 1.05))
+  }
+  return b.build()
+}
+
 export function growAll(): THREE.BufferGeometry[] {
   const g: THREE.BufferGeometry[] = []
   g[KIND.oak] = broadleaf({ seed: 12, height: 12.5, trunk: 1, radius: 0.46, split: 0.3, limbs: 6, crown: [5.6, 4.7], cell: 0, bark: 0, cards: 440, size: [1.5, 2.4], lobes: 9, up: 0.8 })
@@ -390,5 +486,19 @@ export function growAll(): THREE.BufferGeometry[] {
   g[KIND.dry] = crossed(6, 3, 1.3, 1.0, 0.25, 6)
   g[KIND.rock] = rock(21, 0.78)
   g[KIND.slab] = rock(64, 0.46)
+  const cherry = { seed: 71, height: 9.4, trunk: 1, radius: 0.36, split: 0.24, limbs: 7, crown: [6.4, 3.2] as [number, number], cell: 0, bark: 0, cards: 560, size: [1.5, 2.3] as [number, number], lobes: 11, up: 0.42, tone: 0.5 }
+  g[KIND.sakura] = broadleaf(cherry)
+  g[KIND.sakuraLeaf] = broadleaf({ ...cherry, cell: 7, cards: 470, size: [1.4, 2.1] })
+  g[KIND.sakuraBare] = broadleaf({ ...cherry, cards: 0 })
+  g[KIND.shidare] = broadleaf({ seed: 83, height: 10, trunk: 1, radius: 0.34, split: 0.32, limbs: 6, crown: [4.8, 4.6], cell: 1, bark: 0, cards: 420, size: [1.6, 2.6], lobes: 9, up: 0.95, droop: 1, stretch: 2.1, tone: 0.5 })
+  g[KIND.bamboo] = bamboo(91)
+  g[KIND.kuromatsu] = kuromatsu(97)
+  g[KIND.sugi] = spruce(101, 24, 2.3, 26, 4, 0.28, [0.7, 0.42, 0.3])
+  const maple = { seed: 107, height: 7.6, trunk: 1, radius: 0.2, split: 0.3, limbs: 6, crown: [4.2, 3.2] as [number, number], cell: 5, bark: 0, cards: 430, size: [1.1, 1.7] as [number, number], lobes: 9, up: 0.75, tone: 0.75 }
+  g[KIND.momiji] = broadleaf(maple)
+  g[KIND.momijiBare] = broadleaf({ ...maple, cards: 0 })
+  g[KIND.ginkgo] = broadleaf({ seed: 113, height: 14, trunk: 1, radius: 0.3, split: 0.22, limbs: 6, crown: [3.4, 6], cell: 5, bark: 0, cards: 430, size: [1.3, 1.9], lobes: 9, up: 1.35, tone: 0.8 })
+  g[KIND.sasa] = crossed(6, 5, 1.3, 0.9, 0.45, 9)
+  g[KIND.tsutsuji] = tsutsuji(15)
   return g
 }

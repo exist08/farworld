@@ -41,7 +41,7 @@ export class CameraController {
   private eyeNow = new THREE.Vector3(0, 1.2, -0.3)
   private shake = 0
 
-  constructor(readonly camera: THREE.PerspectiveCamera, private field: TerrainField) {}
+  constructor(readonly camera: THREE.PerspectiveCamera, public field: TerrainField) {}
 
   setMode(m: CameraMode) {
     if (m === this.mode) return

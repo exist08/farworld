@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import { hash2, sstep } from '../core/noise'
 import { SNOW_TOP, patch } from '../core/shaders'
 import type { GameTextures } from '../core/textures'
-import { BARRIER_LAT, BARRIER_RUN, type BarrierKind, type TerrainField } from './TerrainField'
+import { BARRIER_LAT, BARRIER_RUN, J, type BarrierKind, type TerrainField } from './TerrainField'
+import { cityStreetAt, crossingOffset } from './plan'
 import { DS } from './RoadPath'
 
 /** Samples per road chunk. 32 x 3 m = 96 m. */
@@ -20,10 +21,10 @@ function roadMaterial(t: GameTextures) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, normalMap: t.roadNormal })
   patch(m, 'road', {
     uniforms: { uRoad: { value: t.roadAlbedo } },
-    vdecl: 'attribute vec4 aRoad; varying vec4 vR;',
-    vert: [['#include <begin_vertex>', '#include <begin_vertex>\n vR = aRoad;']],
+    vdecl: 'attribute vec4 aRoad; attribute vec4 aRoadJ; varying vec4 vR; varying vec4 vJ;',
+    vert: [['#include <begin_vertex>', '#include <begin_vertex>\n vR = aRoad; vJ = aRoadJ;']],
     fdecl: /* glsl */ `
-      uniform sampler2D uRoad; varying vec4 vR;
+      uniform sampler2D uRoad; uniform float uSnowRoad; varying vec4 vR; varying vec4 vJ;
       float gWet; float gSnowR; float gShoulder;
       float band(float x, float c, float w, float fw){ return (1. - smoothstep(w - fw * .5, w + fw, abs(x - c))) * min(1., 2. * w / fw + .15); }
       vec2 ripple(vec2 p, float t){
@@ -59,7 +60,43 @@ function roadMaterial(t: GameTextures) {
           float dash = smoothstep(-fv * .5, fv * .5, 1.75 - abs(mod(v, 8.) - 4.));
           paint = max(paint, band(lat, 0., .062, fw) * dash * (1. - vR.z));
           paint = max(paint, band(abs(lat), .115, .052, fw) * vR.z);
+          if (vJ.x > .5) {
+            // Japan: one yellow centre line where you may not overtake, white dashes where you may
+            float solidJ = band(lat, 0., .075, fw) * vR.z;
+            paint = max(band(al, 3.40, .06, fw), band(lat, 0., .062, fw) * dash * (1. - vR.z));
+            c = mix(c, vec3(.62, .44, .06) * (.8 + .35 * a1), solidJ * wear * .95);
+            if (vJ.x > 1.5 && vJ.x < 2.5) {
+              // Kyoto: granite setts, no paint
+              vec2 q = vec2(lat / .62, v / .34);
+              float row = floor(q.y);
+              q.x += mod(row, 2.) * .5;
+              vec2 id = floor(q);
+              vec2 fq = fract(q);
+              float joint = smoothstep(.0, .07, fq.x) * smoothstep(1., .93, fq.x) * smoothstep(.0, .12, fq.y) * smoothstep(1., .88, fq.y);
+              float tone = texture2D(uNoise, (id + .5) * .0273).r;
+              vec3 stone = mix(vec3(.15, .145, .137), vec3(.27, .26, .24), tone) * (.72 + .5 * a1);
+              c = mix(stone * .4, stone, joint);
+              paint = 0.;
+            } else if (vJ.x > 2.5) {
+              // Tokyo: darker tarmac, zebra crossings at the junctions and stop lines before them
+              c *= .8;
+              float zd = abs(vJ.z);
+              float zebra = step(zd, 2.1) * step(.5, fract((lat + .225) / .9)) * step(al, 3.3);
+              float stopLine = band(zd, 3.6, .16, fv) * step(al, 3.3) * step(0., -lat * sign(vJ.z));
+              paint = max(paint * step(2.5, zd), max(zebra, stopLine));
+            }
+          }
           c = mix(c, vec3(.66, .655, .62) * (.8 + .35 * a1), paint * wear * .94);
+          if (vJ.y > .01) {
+            // cherry petals: thick along the edges, a scatter across the lanes
+            float edgeP = smoothstep(1.4, 3.9, al);
+            float sp = texture2D(uNoise, uv * 7.3 + .3).a;
+            float sp2 = texture2D(uNoise, uv.yx * 11.1 + 4.1).a;
+            float k = vJ.y * (.15 + .85 * edgeP);
+            float petal = max(smoothstep(.93 - .2 * k, .97 - .2 * k, sp), smoothstep(.95 - .12 * k, .98 - .12 * k, sp2));
+            c = mix(c, vec3(.80, .58, .64) * (.85 + .3 * a1), clamp(petal * k * 1.4, 0., .95));
+            c = mix(c, vec3(.5, .37, .4), .06 * vJ.y * edgeP);
+          }
           // gravel shoulder with a ragged tarmac edge
           float e = al - 3.80 - (a2 - .5) * .42 - (a1 - .5) * .22;
           gShoulder = smoothstep(-.03, .07, e);
@@ -71,10 +108,10 @@ function roadMaterial(t: GameTextures) {
           float pud = smoothstep(.50, .72, texture2D(uNoise, uv / 30. + .2).g * .7 + wt * .22 + .12);
           gWet = uWet * (1. - .75 * gShoulder) * mix(.72, 1., pud);
           c *= 1. - .52 * gWet;
-          float sn = smoothstep(.0, .5, uSnow * 1.5 - .5 + (a2 - .5) * .7 - wt * .78 * (1. - gShoulder) + (a3 - .5) * .4 + .18 * gShoulder);
-          gSnowR = sn * smoothstep(0., .12, uSnow);
+          float sn = smoothstep(.0, .5, uSnowRoad * 1.5 - .5 + (a2 - .5) * .7 - wt * .78 * (1. - gShoulder) + (a3 - .5) * .4 + .18 * gShoulder);
+          gSnowR = sn * smoothstep(0., .12, uSnowRoad);
           c = mix(c, vec3(.78, .83, .90) * (.82 + .3 * a1), gSnowR * .93);
-          c *= 1. - .12 * uSnow * wt * gSnowR;
+          c *= 1. - .12 * uSnowRoad * wt * gSnowR;
           diffuseColor.rgb = c;
         }`,
       ],
@@ -187,6 +224,7 @@ export class RoadGenerator {
   readonly metalMaterial: THREE.MeshStandardMaterial
   private wallMaterial: THREE.MeshLambertMaterial
   private woodMaterial: THREE.MeshLambertMaterial
+  private paveMaterial: THREE.MeshLambertMaterial
   private chunks = new Map<number, Chunk>()
   private pool: THREE.Mesh[] = []
   private index: THREE.BufferAttribute
@@ -195,7 +233,7 @@ export class RoadGenerator {
   /** Roadside furniture is only built this far out. */
   detail = 620
 
-  constructor(private field: TerrainField, t: GameTextures) {
+  constructor(public field: TerrainField, t: GameTextures) {
     this.group.name = 'road'
     this.roadMaterial = roadMaterial(t)
     const top: [string, string][] = [['#include <color_fragment>', '#include <color_fragment>'], ['#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${SNOW_TOP}`]]
@@ -208,6 +246,22 @@ export class RoadGenerator {
       frag: [['#include <map_fragment>', 'diffuseColor.rgb *= .55 + 1.1 * texture2D(uGround, vec2(fract(vUv2.y * 1.3) * .45, vUv2.x * .35)).r;'], top[1]],
     })
     this.metalMaterial = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.55 }), 'metal', { frag: [top[1]] })
+    this.paveMaterial = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'pave', {
+      frag: [
+        [
+          '#include <color_fragment>',
+          /* glsl */ `#include <color_fragment>
+          {
+            vec2 q = vWP.xz / .3;
+            vec2 id = floor(q);
+            float joint = step(.06, fract(q.x)) * step(.06, fract(q.y));
+            diffuseColor.rgb *= (.8 + .32 * texture2D(uNoise, (id + .5) * .0311).r) * (.72 + .28 * joint);
+            diffuseColor.rgb *= 1. - .3 * uWet;
+          }`,
+        ],
+        top[1],
+      ],
+    })
     const W = LATS.length
     const idx: number[] = []
     for (let r = 0; r < CHUNK; r++)
@@ -229,6 +283,7 @@ export class RoadGenerator {
       g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(rows * W * 3), 3))
       g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(rows * W * 2), 2))
       g.setAttribute('aRoad', new THREE.BufferAttribute(new Float32Array(rows * W * 4), 4))
+      g.setAttribute('aRoadJ', new THREE.BufferAttribute(new Float32Array(rows * W * 4), 4))
       g.setIndex(this.index)
       mesh = new THREE.Mesh(g, this.roadMaterial)
       mesh.receiveShadow = true
@@ -244,6 +299,9 @@ export class RoadGenerator {
     const N = g.attributes.normal.array as Float32Array
     const T = g.attributes.uv.array as Float32Array
     const R = g.attributes.aRoad.array as Float32Array
+    const RJ = g.attributes.aRoadJ.array as Float32Array
+    const abroad = this.field.abroad
+    const spring = this.field.season === 'spring'
     let v = 0
     for (let r = 0; r < rows; r++) {
       const i = i0 + r
@@ -257,7 +315,16 @@ export class RoadGenerator {
       let k = 0
       for (let q = -8; q <= 16; q += 4) k = Math.max(k, Math.abs(path.curvature[Math.max(0, i + q)] ?? 0))
       const solid = sstep(0.0062, 0.0068, k)
-      const dry = this.field.biomeAt(path.x[i], path.z[i])[4]
+      const bw = this.field.biomeAt(path.x[i], path.z[i])
+      const dry = bw[4]
+      let style = 0
+      let petals = 0
+      let cross = 99
+      if (abroad) {
+        style = bw[J.tokyo] > 0.5 ? 3 : bw[J.kyoto] > 0.5 ? 2 : 1
+        petals = spring ? Math.min(1, bw[J.sakura] * 1.1 + bw[J.kyoto] * 0.25 + bw[J.fuji] * 0.15) : 0
+        if (style === 3) cross = Math.max(-99, Math.min(99, crossingOffset(this.field, (i + 0) * DS) + 0))
+      }
       for (let c = 0; c < W; c++, v++) {
         const lat = LATS[c]
         P[v * 3] = path.x[i] - X0 + cx * lat
@@ -281,6 +348,10 @@ export class RoadGenerator {
         R[v * 4 + 1] = r * DS
         R[v * 4 + 2] = solid
         R[v * 4 + 3] = dry
+        RJ[v * 4] = style
+        RJ[v * 4 + 1] = petals
+        RJ[v * 4 + 2] = cross
+        RJ[v * 4 + 3] = 0
       }
     }
     for (const a of Object.values(g.attributes)) (a as THREE.BufferAttribute).needsUpdate = true
@@ -311,6 +382,8 @@ export class RoadGenerator {
     const wall = new Sweep()
     const wood = new Sweep()
     const metal = new Sweep()
+    const pave = new Sweep()
+    const abroad = field.abroad
     for (const side of [-1, 1] as const) {
       const kind: BarrierKind = field.barrier(i0, side)
       const first = i0 % BARRIER_RUN === 0 && field.barrier(i0 - 1, side) !== kind
@@ -336,29 +409,59 @@ export class RoadGenerator {
           }
         }
         for (const h of [0.45, 0.95]) wood.add(rings, [[0.025, h - 0.075], [0.025, h + 0.075], [-0.025, h + 0.075], [-0.025, h - 0.075], [0.025, h - 0.075]], 1, c, (r, k) => (k >= 0 ? (hash2(a + r, Math.round(h * 10), 5) - 0.5) * 0.035 : 0))
+      } else if (kind === 'bamboo') {
+        // a panel of split bamboo tied to round poles with black cord
+        const rings = []
+        for (let i = a; i <= b; i++) rings.push(this.ring(i, lat + side * 0.05, X0, Z0))
+        const cane: [number, number, number] = [0.44, 0.4, 0.22]
+        wood.add(rings, [[0.03, -0.3], [0.03, 1.55], [-0.03, 1.55], [-0.03, -0.3]], 0.5, cane, (r, k) => (k === 1 || k === 2 ? (hash2(a + r, side, 9) - 0.5) * 0.04 : 0))
+        // cords on the road side; the loop runs so its faces point outwards
+        const x0 = Math.min(-0.05 * side, -0.085 * side)
+        const x1 = Math.max(-0.05 * side, -0.085 * side)
+        for (const h of [0.35, 0.8, 1.25]) wood.add(rings, [[x0, h - 0.025], [x1, h - 0.025], [x1, h + 0.025], [x0, h + 0.025], [x0, h - 0.025]], 1, [0.03, 0.03, 0.03])
+        for (let i = a; i < b + (last ? 1 : 0); i++) {
+          const r = rings[i - a]
+          if ((i & 1) === 0) wood.box(r.x - r.rx * side * 0.1, r.y + 0.62, r.z - r.rz * side * 0.1, r.rx, r.rz, 0.1, 1.85, 0.1, [0.4, 0.42, 0.2])
+        }
+      } else if (kind === 'curb') {
+        // a raised pavement of concrete or stone setts, broken where a side street joins
+        const w = 3.3
+        const prof: [number, number][] = side > 0 ? [[w, -0.35], [w, 0.18], [0, 0.16], [0, -0.35]] : [[0, -0.35], [0, 0.16], [-w, 0.18], [-w, -0.35]]
+        const tone: [number, number, number] = field.biomeAt(path.x[i0], path.z[i0])[J.kyoto] > 0.5 ? [0.34, 0.32, 0.29] : [0.42, 0.41, 0.39]
+        let rings: ReturnType<RoadGenerator['ring']>[] = []
+        for (let i = a; i <= b + 1; i++) {
+          const open = i <= b && !cityStreetAt(field, i, side) && !cityStreetAt(field, i + 1, side)
+          if (open) rings.push(this.ring(i, 4.45 * side, X0, Z0))
+          if ((!open || i === b + 1) && rings.length > 1) {
+            pave.add(rings, prof, 1, tone)
+            rings = []
+          } else if (!open) rings = []
+        }
       } else if (kind === 'rail') {
         const rings = []
         const s = -side
+        const post: [number, number, number] = abroad ? [0.74, 0.75, 0.74] : [0.3, 0.31, 0.32]
         for (let i = a; i <= b; i++) {
           const r = this.ring(i, lat, X0, Z0)
           rings.push(r)
-          if ((i - a) % 1 === 0) metal.box(r.x - r.rx * s * 0.1, r.y + 0.2, r.z - r.rz * s * 0.1, r.rx, r.rz, 0.11, 1.0, 0.07, [0.3, 0.31, 0.32])
+          if ((i - a) % 1 === 0) metal.box(r.x - r.rx * s * 0.1, r.y + 0.2, r.z - r.rz * s * 0.1, r.rx, r.rz, 0.11, 1.0, 0.07, post)
         }
         const p: [number, number][] = [[0, 0.40], [0.06, 0.46], [0.06, 0.52], [0, 0.575], [0.06, 0.63], [0.06, 0.69], [0, 0.75]]
         const front = p.map(([l, h]) => [l * s, h] as [number, number])
         const back = p.map(([l, h]) => [(l - 0.012) * s, h] as [number, number]).reverse()
         const loop = side > 0 ? [...front].reverse().concat([...back].reverse()) : front.concat(back)
-        metal.add(rings, [...loop, loop[0]], 1, [0.52, 0.54, 0.56])
+        metal.add(rings, [...loop, loop[0]], 1, abroad ? [0.86, 0.86, 0.84] : [0.52, 0.54, 0.56])
       }
       // reflector posts
       for (let i = i0; i < i0 + CHUNK; i += 16) {
-        if (kind === 'rail' || kind === 'fence') continue
+        if (kind === 'rail' || kind === 'fence' || kind === 'curb' || kind === 'bamboo') continue
         const r = this.ring(i, side * 4.75, X0, Z0)
         metal.box(r.x, r.y + 0.42, r.z, r.rx, r.rz, 0.11, 1.0, 0.05, [0.72, 0.72, 0.7])
         metal.box(r.x, r.y + 0.74, r.z, r.rx, r.rz, 0.116, 0.13, 0.056, side < 0 ? [0.55, 0.03, 0.02] : [0.8, 0.78, 0.72])
       }
       // chevron boards on the outside of tight bends
       for (let i = i0; i < i0 + CHUNK; i += 8) {
+        if (kind === 'curb') break
         const k = path.curvature[i]
         if (Math.abs(k) < 0.0095 || Math.sign(k) === side) continue
         const r = this.ring(i, side * 6.7, X0, Z0)
@@ -375,7 +478,7 @@ export class RoadGenerator {
       }
     }
     const out: THREE.Mesh[] = []
-    for (const [s, m] of [[wall, this.wallMaterial], [wood, this.woodMaterial], [metal, this.metalMaterial]] as const) {
+    for (const [s, m] of [[wall, this.wallMaterial], [wood, this.woodMaterial], [metal, this.metalMaterial], [pave, this.paveMaterial]] as const) {
       const g = s.build()
       if (!g) continue
       const mesh = new THREE.Mesh(g, m)
@@ -387,6 +490,18 @@ export class RoadGenerator {
       out.push(mesh)
     }
     return out
+  }
+
+  /** A new world: drop every chunk; the next update rebuilds from the new field. */
+  rebind(field: TerrainField) {
+    for (const c of this.chunks.values()) {
+      this.group.remove(c.road)
+      this.pool.push(c.road)
+      this.strip(c)
+    }
+    this.chunks.clear()
+    this.field = field
+    this.ready = false
   }
 
   /** i: the car's position as a road sample index */
@@ -447,6 +562,6 @@ export class RoadGenerator {
     }
     for (const m of this.pool) m.geometry.dispose()
     this.chunks.clear()
-    for (const m of [this.roadMaterial, this.wallMaterial, this.woodMaterial, this.metalMaterial]) m.dispose()
+    for (const m of [this.roadMaterial, this.wallMaterial, this.woodMaterial, this.metalMaterial, this.paveMaterial]) m.dispose()
   }
 }

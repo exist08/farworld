@@ -1,12 +1,15 @@
-import { BIOMES, BIOME_BLEND, BIOME_LENGTH, BIOME_ROUTE, BIOME_SHAPE, type Biome } from '../config/biomes'
+import { BIOMES, BIOME_BLEND, BIOME_LENGTH, BIOME_SHAPE, ROUTES, type Biome, type Country, type Season } from '../config/biomes'
 import { Noise, clamp, hash2, lerp, sstep } from '../core/noise'
+import { J } from './kinds'
+import { Planner } from './plan'
 import { RoadPath, SHOULDER, type RoadHit } from './RoadPath'
 
-const ROUTE = BIOME_ROUTE.map((b) => BIOMES.indexOf(b))
+export { J }
+
 const SHAPES = BIOMES.map((b) => BIOME_SHAPE[b])
 const N = BIOMES.length
 
-export type BarrierKind = 'none' | 'wall' | 'fence' | 'rail'
+export type BarrierKind = 'none' | 'wall' | 'fence' | 'rail' | 'bamboo' | 'curb'
 /** Barriers are decided per run of this many road samples. */
 export const BARRIER_RUN = 64
 
@@ -28,10 +31,21 @@ export class TerrainField {
   readonly w = new Float64Array(N)
   readonly hit: RoadHit = { i: 0, lat: 0, y: 0, heading: 0, curvature: 0, bank: 0 }
   private tmp = new Float64Array(N)
+  private readonly route: number[]
+  /** true outside Farworld: switches on the extra rules for the other countries */
+  readonly abroad: boolean
 
-  constructor(readonly seed: number) {
+  constructor(readonly seed: number, readonly country: Country = 'farworld', readonly season: Season = 'spring') {
     this.noise = new Noise(seed)
+    this.route = ROUTES[country].map((b) => BIOMES.indexOf(b))
+    this.abroad = country !== 'farworld'
     this.path = new RoadPath(this, this.noise)
+  }
+
+  private planner: Planner | null = null
+  /** what lines the road outside Farworld */
+  get plan(): Planner {
+    return (this.planner ??= new Planner(this))
   }
 
   private weightsAt(p: number, out: Float64Array) {
@@ -39,16 +53,16 @@ export class TerrainField {
     const f = p / BIOME_LENGTH
     const k = Math.floor(f)
     const t = (f - k) * BIOME_LENGTH
-    const R = ROUTE.length
-    const here = ROUTE[((k % R) + R) % R]
+    const R = this.route.length
+    const here = this.route[((k % R) + R) % R]
     const half = BIOME_BLEND / 2
     let other = here
     let e = 0
     if (t < half && k > 0) {
-      other = ROUTE[(k - 1) % R]
+      other = this.route[(k - 1) % R]
       e = 0.5 - 0.5 * sstep(0, 1, t / half)
     } else if (t > BIOME_LENGTH - half && k >= 0) {
-      other = ROUTE[(k + 1) % R]
+      other = this.route[(k + 1) % R]
       e = 0.5 * sstep(0, 1, (t - BIOME_LENGTH + half) / half)
     }
     out[here] += 1 - e
@@ -131,7 +145,18 @@ export class TerrainField {
     }
     if (ad > 1200) {
       const r = 1 - Math.abs(n.fbm(x / 1900 + 3, z / 1900, 3))
-      h += sstep(1200, 3400, ad) * (r * r * 250 - 20)
+      if (this.abroad) h += sstep(1200, 3400, ad) * (r * r * 250 - 20) * (1 - 0.92 * w[J.tokyo])
+      else h += sstep(1200, 3400, ad) * (r * r * 250 - 20)
+    }
+    // rice terraces step down the valley sides
+    if (this.abroad && w[J.satoyama] > 0.01 && ad > 9 && ad < 430) {
+      const k = w[J.satoyama] * sstep(9, 24, ad) * (1 - sstep(240, 430, ad)) * sstep(-0.2, 0.15, n.s2(x / 520 + 2, z / 520))
+      if (k > 0.001) {
+        const step = 1.5
+        const q = h / step
+        const fl = Math.floor(q)
+        h = lerp(h, (fl + sstep(0.8, 1, q - fl)) * step, k)
+      }
     }
     return h < -16 ? -16 : h
   }
@@ -145,7 +170,8 @@ export class TerrainField {
     out.dist = dist
     if (dist < 170) {
       const yr = hit.y - hit.bank * clamp(hit.lat, -4.9, 4.9)
-      const flat = SHOULDER + 0.3 + (cell > 2 ? cell * 0.9 : 0.5)
+      const town = this.abroad ? this.w[J.tokyo] + 0.55 * this.w[J.kyoto] : 0
+      const flat = town > 0.01 ? SHOULDER + 0.3 + (cell > 2 ? cell * 0.9 : 0.5) + 26 * sstep(0.1, 0.9, town) : SHOULDER + 0.3 + (cell > 2 ? cell * 0.9 : 0.5)
       const D = Math.abs(h - yr)
       const B = clamp(11 + D * 2.2, 11, 110)
       const t = clamp((dist - flat) / B, 0, 1)
@@ -153,7 +179,7 @@ export class TerrainField {
       h = lerp(road, h, t * t * (3 - 2 * t))
       const s = hit.i * 3
       const v = this.noise.n1(s / 110, hit.lat > 0 ? 21 : 22)
-      if (v > 0) h += v * 3.1 * (1 - this.w[4]) * sstep(flat + 1.2, flat + 7.5, dist) * (1 - sstep(16, 70, dist))
+      if (v > 0) h += v * 3.1 * (1 - this.w[4]) * sstep(flat + 1.2, flat + 7.5, dist) * (1 - sstep(16, 70, dist)) * (town > 0.01 ? 1 - town : 1)
       const under = 1 - sstep(SHOULDER - 0.5, SHOULDER + 0.9 + (cell > 2 ? cell * 0.9 : 0), dist)
       h -= under * (0.3 + cell * 0.07)
     }
@@ -190,7 +216,8 @@ export class TerrainField {
     const r = hash2(run, side, this.seed + 5)
     const bend = Math.abs(path.curvature[mid])
     let k: BarrierKind = 'none'
-    if (drop > 5 && w[4] < 0.5) k = w[2] > 0.5 || r > 0.45 || bend > 0.006 ? 'rail' : 'fence'
+    if (this.abroad) k = this.barrierAbroad(drop, r, bend)
+    else if (drop > 5 && w[4] < 0.5) k = w[2] > 0.5 || r > 0.45 || bend > 0.006 ? 'rail' : 'fence'
     else if (w[0] > 0.5) k = r < 0.34 ? 'wall' : r < 0.62 ? 'fence' : 'none'
     else if (w[1] > 0.5) k = r < 0.4 ? 'wall' : 'none'
     else if (w[2] > 0.5) k = r < 0.3 ? 'rail' : r < 0.42 ? 'wall' : 'none'
@@ -200,24 +227,35 @@ export class TerrainField {
     this.barrierCache.set(key, k)
     return k
   }
+
+  private barrierAbroad(drop: number, r: number, bend: number): BarrierKind {
+    const w = this.w
+    if (w[J.tokyo] > 0.45 || w[J.kyoto] > 0.5) return 'curb'
+    if (drop > 5) return 'rail'
+    if (w[J.bamboo] > 0.5) return r < 0.62 ? 'bamboo' : r < 0.78 ? 'wall' : 'none'
+    if (w[J.sakura] > 0.5) return r < 0.22 ? 'wall' : r < 0.36 ? 'bamboo' : 'none'
+    if (w[J.fuji] > 0.5) return r < 0.25 || bend > 0.007 ? 'rail' : r < 0.4 ? 'wall' : 'none'
+    if (w[J.satoyama] > 0.5) return r < 0.16 ? 'rail' : r < 0.3 ? 'bamboo' : 'none'
+    return 'none'
+  }
   private barrierCache = new Map<number, BarrierKind>()
 
   /** The next change of biome after forward progress p. */
   nextChange(p: number): { biome: Biome; at: number } {
-    const R = ROUTE.length
+    const R = this.route.length
     const k = Math.max(0, Math.floor(p / BIOME_LENGTH))
-    const here = ROUTE[k % R]
+    const here = this.route[k % R]
     let j = k + 1
-    while (ROUTE[j % R] === here) j++
-    return { biome: BIOMES[ROUTE[j % R]], at: j * BIOME_LENGTH }
+    while (this.route[j % R] === here) j++
+    return { biome: BIOMES[this.route[j % R]], at: j * BIOME_LENGTH }
   }
 
   /** Nearest start of the given biome ahead of forward progress p (clear of the blend zone). */
   nextBiomeProgress(p: number, biome: Biome): number {
     const want = BIOMES.indexOf(biome)
     const k0 = Math.floor(p / BIOME_LENGTH)
-    for (let k = k0 + 1; k < k0 + 1 + ROUTE.length * 2; k++) {
-      if (ROUTE[((k % ROUTE.length) + ROUTE.length) % ROUTE.length] === want) return k * BIOME_LENGTH + BIOME_BLEND * 0.6
+    for (let k = k0 + 1; k < k0 + 1 + this.route.length * 2; k++) {
+      if (this.route[((k % this.route.length) + this.route.length) % this.route.length] === want) return k * BIOME_LENGTH + BIOME_BLEND * 0.6
     }
     return p
   }
@@ -225,4 +263,4 @@ export class TerrainField {
 
 const ROAD_CROWN = 3.85
 /** Lateral position of each barrier's face, measured from the centre line. */
-export const BARRIER_LAT: Record<BarrierKind, number> = { none: 99, wall: 5.9, fence: 5.6, rail: 4.75 }
+export const BARRIER_LAT: Record<BarrierKind, number> = { none: 99, wall: 5.9, fence: 5.6, rail: 4.75, bamboo: 5.7, curb: 4.6 }

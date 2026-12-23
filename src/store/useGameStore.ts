@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { Biome } from '../config/biomes'
+import { COUNTRIES, SEASONS, type Country, type Season } from '../config/biomes'
 import { CAR_IDS, type CarId } from '../config/cars'
 import type { Quality, ShadowQuality } from '../config/quality'
 import { WEATHERS, type Weather } from '../config/weather'
@@ -57,7 +57,10 @@ interface GameState {
   weather: Weather
   camera: CameraMode
   autodrive: boolean
-  travelling: Biome | null
+  country: Country
+  season: Season
+  /** what the travel curtain says while it is down */
+  travelling: string | null
   notice: string | null
   previews: Partial<Record<CarId, string>>
   settings: Settings
@@ -84,6 +87,8 @@ export const useGame = create<GameState>()(
       weather: 'sunny',
       camera: 'chase',
       autodrive: false,
+      country: 'farworld',
+      season: 'spring',
       travelling: null,
       notice: null,
       previews: {},
@@ -95,7 +100,7 @@ export const useGame = create<GameState>()(
     {
       name: 'farworld',
       version: 1,
-      partialize: (s) => ({ settings: s.settings, car: s.car, weather: s.weather, camera: s.camera }),
+      partialize: (s) => ({ settings: s.settings, car: s.car, weather: s.weather, camera: s.camera, country: s.country, season: s.season }),
       merge: (saved, now) => {
         const s = (saved ?? {}) as Partial<GameState>
         return {
@@ -104,6 +109,8 @@ export const useGame = create<GameState>()(
           car: CAR_IDS.includes(s.car as CarId) ? (s.car as CarId) : now.car,
           weather: WEATHERS.includes(s.weather as Weather) ? (s.weather as Weather) : now.weather,
           camera: CAMERAS.includes(s.camera as CameraMode) ? (s.camera as CameraMode) : now.camera,
+          country: COUNTRIES.includes(s.country as Country) ? (s.country as Country) : now.country,
+          season: SEASONS.includes(s.season as Season) ? (s.season as Season) : now.season,
           settings: { ...now.settings, ...s.settings },
         }
       },

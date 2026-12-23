@@ -4,29 +4,13 @@ import { TerrainField, type Surface } from './TerrainField'
 
 /* Everything the worker turns into buffers: tile meshes, plant placement, grass. Pure functions of the seed. */
 
-export const TILE_CELLS = 32
-export const TILE_BASE = 64
-export const TILE_VERTS = (TILE_CELLS + 1) ** 2 + (TILE_CELLS + 1) * 4
-export const VEG_CELL = 64
-export const VEG_STRIDE = 10
-export const CLUMP_CELL = 256
-export const CLUMP_STRIDE = 8
-export const GRASS_CELL = 12
-export const GRASS_STRIDE = 8
-export const GRASS_MAX = 340
+export { TILE_CELLS, TILE_BASE, TILE_VERTS, VEG_CELL, VEG_STRIDE, CLUMP_CELL, CLUMP_STRIDE, GRASS_CELL, GRASS_STRIDE, GRASS_MAX } from './landshared'
+import { TILE_CELLS, TILE_BASE, TILE_VERTS, VEG_CELL, CLUMP_CELL, GRASS_CELL, GRASS_MAX } from './landshared'
 
-export const KIND = { oak: 0, maple: 1, birch: 2, spruce: 3, pine: 4, cactus: 5, bush: 6, fern: 7, dry: 8, rock: 9, slab: 10 } as const
-export const TREE_KINDS = 5
-
-type RGB = [number, number, number]
-const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
-const hex = (h: number): RGB => [lin(((h >> 16) & 255) / 255), lin(((h >> 8) & 255) / 255), lin((h & 255) / 255)]
-const mix3 = (a: RGB, b: RGB, t: number, o: RGB) => {
-  o[0] = a[0] + (b[0] - a[0]) * t
-  o[1] = a[1] + (b[1] - a[1]) * t
-  o[2] = a[2] + (b[2] - a[2]) * t
-  return o
-}
+export { KIND, TREE_KINDS } from './kinds'
+import { KIND } from './kinds'
+import { fieldCell, hex, mix3, slopeAt, type RGB } from './landshared'
+import { buildClumpsJ, buildGrassJ, buildVegetationJ, shadeJ } from './japan'
 
 const GROUND: { a: RGB; b: RGB; c: RGB; rock: RGB }[] = [
   { a: hex(0x6b803a), b: hex(0x969c53), c: hex(0x50703a), rock: hex(0x7d786c) },
@@ -53,36 +37,13 @@ export function treeDensity(f: TerrainField, x: number, z: number, h: number, sl
   return d * (1 - sstep(0.55, 0.85, slope)) * sstep(1.2, 2.6, h)
 }
 
-const VOR = 215
-const vor = { e: 0, id: 0 }
-function fieldCell(f: TerrainField, x: number, z: number) {
-  const qx = x / VOR + 0.22 * f.noise.s2(x / 420, z / 420)
-  const qz = z / VOR + 0.22 * f.noise.s2(x / 420 + 50, z / 420)
-  const ix = Math.floor(qx)
-  const iz = Math.floor(qz)
-  let f1 = 9
-  let f2 = 9
-  for (let a = -1; a <= 1; a++)
-    for (let b = -1; b <= 1; b++) {
-      const dx = ix + a + 0.15 + 0.7 * hash2(ix + a, iz + b, 91) - qx
-      const dz = iz + b + 0.15 + 0.7 * hash2(ix + a, iz + b, 92) - qz
-      const d = Math.sqrt(dx * dx + dz * dz)
-      if (d < f1) {
-        f2 = f1
-        f1 = d
-        vor.id = hash2(ix + a, iz + b, 93)
-      } else if (d < f2) f2 = d
-    }
-  vor.e = (f2 - f1) * VOR * 0.5
-  return vor
-}
-
 const ca: RGB = [0, 0, 0]
 const col: RGB = [0, 0, 0]
 const splat = [0, 0, 0, 0]
 
 /** Ground colour (linear) and material weights: rock, sand/dirt, leaf litter, tree canopy */
 function shade(f: TerrainField, x: number, z: number, h: number, slope: number, dist: number, detail: boolean) {
+  if (f.abroad) return shadeJ(f, x, z, h, slope, dist, detail, col, splat)
   const n = f.noise
   const w = f.biomeAt(x, z)
   const n1 = n.s2(x / 150, z / 150)
@@ -275,15 +236,9 @@ const CONIFER = [hex(0x4f7342), hex(0x46683e), hex(0x5b7a4a), hex(0x52703a)]
 const AUTUMN = [hex(0xc65a1f), hex(0xb63d1c), hex(0xd98a26), hex(0xd9a63a), hex(0x9c3a1c)]
 const FERN_A = [hex(0xa9622a), hex(0x8f7a34), hex(0x7a8a3a)]
 
-function slopeAt(f: TerrainField, x: number, z: number, h: number) {
-  const a = f.natural(x + 3, z) - f.natural(x - 3, z)
-  const b = f.natural(x, z + 3) - f.natural(x, z - 3)
-  void h
-  return Math.sqrt(a * a + b * b) / 6
-}
-
 /** Records: kind, x, y, z (x/z relative to the cell corner), scale, rotation, r, g, b, priority */
 export function buildVegetation(f: TerrainField, cx: number, cz: number): Float32Array {
+  if (f.abroad) return buildVegetationJ(f, cx, cz)
   const out: number[] = []
   const ox = cx * VEG_CELL
   const oz = cz * VEG_CELL
@@ -420,6 +375,7 @@ export function buildVegetation(f: TerrainField, cx: number, cz: number): Float3
 
 /** Whole groups of trees for the far distance: x, y, z, size, cell (0 broadleaf, 1 conifer), r, g, b */
 export function buildClumps(f: TerrainField, cx: number, cz: number): Float32Array {
+  if (f.abroad) return buildClumpsJ(f, cx, cz)
   const out: number[] = []
   const G = 8
   const g = CLUMP_CELL / G
@@ -451,6 +407,7 @@ export function buildClumps(f: TerrainField, cx: number, cz: number): Float32Arr
 
 /** Records: x, y, z (x/z relative to the cell corner), rotation, r, g, b, size + 10 * atlas cell. Densest first. */
 export function buildGrass(f: TerrainField, cx: number, cz: number): Float32Array {
+  if (f.abroad) return buildGrassJ(f, cx, cz, shade, col, splat)
   const ox = cx * GRASS_CELL
   const oz = cz * GRASS_CELL
   const S = 6

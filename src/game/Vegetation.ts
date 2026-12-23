@@ -2,16 +2,26 @@ import * as THREE from 'three'
 import { SNOW_TOP, WRAP_LAMBERT, patch } from '../core/shaders'
 import type { GameTextures } from '../core/textures'
 import { U } from '../core/uniforms'
-import { CLUMP_CELL, CLUMP_STRIDE, KIND, TREE_KINDS, VEG_CELL, VEG_STRIDE } from './landscape'
+import { ALL_KINDS, BLOSSOM_MAP, IS_TREE, KIND, TREE_SLOT, TREE_SLOTS } from './kinds'
+import { CLUMP_CELL, CLUMP_STRIDE, VEG_CELL, VEG_STRIDE } from './landscape'
 import { growAll } from './TreeFactory'
 import type { WorldWorker } from './WorldWorker'
 
-const KINDS = Object.keys(KIND).length
+const KINDS = ALL_KINDS
 const FADE = 16
-const NEAR_CAP = [520, 520, 420, 620, 320, 220, 900, 1500, 900, 700, 500]
+const NEAR_CAP = [520, 520, 420, 620, 320, 220, 900, 1500, 900, 700, 500, 760, 760, 260, 1150, 300, 900, 520, 200, 760, 520, 1800, 1700]
 const FAR_CAP = 52000
-/** Average bark colour for the billboards, linear */
-const BARK = [[0.1, 0.08, 0.055], [0.1, 0.08, 0.055], [0.55, 0.54, 0.5], [0.09, 0.065, 0.045], [0.16, 0.09, 0.055]]
+/** Average bark colour for the billboards by atlas slot, linear */
+const BARK = [
+  [0.1, 0.08, 0.055], [0.1, 0.08, 0.055], [0.55, 0.54, 0.5], [0.09, 0.065, 0.045], [0.16, 0.09, 0.055],
+  [0.05, 0.04, 0.035], [0.05, 0.04, 0.035], [0.05, 0.04, 0.035], [0.25, 0.32, 0.12], [0.1, 0.07, 0.055],
+  [0.12, 0.06, 0.035], [0.08, 0.06, 0.045], [0.09, 0.07, 0.05], [0.05, 0.04, 0.035], [0.08, 0.06, 0.045],
+]
+/** Rows of 256 px in the billboard atlas: Farworld's trees and groves fill four, the rest follow */
+const ATLAS_ROWS = 4 + Math.ceil(((TREE_SLOTS - 5) * 4) / 8)
+const ATLAS_H = ATLAS_ROWS * 256
+/** atlas cell of a tree slot's view; Farworld's 20 cells keep their places, the groves sit in cells 20..31 */
+const cellOf = (slot: number, view: number) => slot * 4 + view + (slot >= 5 ? 12 : 0)
 
 interface Cell {
   x: number
@@ -74,8 +84,8 @@ export class Vegetation {
         fdecl: 'varying float vFade;',
         frag: [['#include <clipping_planes_fragment>', discard], ['#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${SNOW_TOP}`]],
       })
-    const leaf = (key: string, fade: string, uni: Record<string, THREE.IUniform>) => {
-      const m = new THREE.MeshLambertMaterial({ map: t.foliage, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide })
+    const leaf = (key: string, fade: string, uni: Record<string, THREE.IUniform>, map = t.foliage) => {
+      const m = new THREE.MeshLambertMaterial({ map, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide })
       m.alphaToCoverage = true
       return patch(m, key, {
         uniforms: uni,
@@ -91,7 +101,7 @@ export class Vegetation {
              transformed.z += cos(uTime * .9 + ph) * sw * position.y * .3 + cos(uTime * 3.1 + position.z * 1.9 + ph) * .03 * uWind;`,
           ],
         ],
-        fdecl: `varying vec3 vTint; varying float vFade; varying float vUp;`,
+        fdecl: `varying vec3 vTint; varying float vFade; varying float vUp;${map === t.foliage ? '' : ' uniform float uNight;'}`,
         frag: [
           ['#include <clipping_planes_fragment>', discard],
           [
@@ -112,6 +122,24 @@ export class Vegetation {
           ],
           ['#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'],
           ['#include <lights_lambert_pars_fragment>', WRAP_LAMBERT(0.3, 0.4)],
+          // blossom petals are thin and pale: light comes through them, so a canopy seen from below glows instead of going grey
+          ...(map === t.foliage
+            ? []
+            : ([
+                // by moonlight pink turns violet; let the blossom go pale instead, the way it looks at night
+                [
+                  '#include <emissivemap_fragment>',
+                  `{ float bloomN = smoothstep(.3, .55, min(vTint.g, vTint.b)) * uNight;
+                     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.3, .45, .25))) * vec3(1., .96, .92), bloomN * .7); }
+                   #include <emissivemap_fragment>`,
+                ],
+                [
+                  '#include <opaque_fragment>',
+                  `{ float bloom = smoothstep(.3, .55, min(vTint.g, vTint.b));
+                     outgoingLight += bloom * (1. - .75 * uNight) * (reflectedLight.indirectDiffuse * 1.1 + diffuseColor.rgb * uFogSun * .1); }
+                   #include <opaque_fragment>`,
+                ],
+              ] as [string, string][])),
         ],
       })
     }
@@ -130,9 +158,11 @@ export class Vegetation {
     const treeBark = bark('bark', 'uTreeNear', { uTreeNear: U.uTreeNear })
     const treeLeaf = leaf('leaf', 'uTreeNear', { uTreeNear: U.uTreeNear })
     const smallLeaf = leaf('leaf-small', 'uSmall', small)
-    this.mats = [treeBark, treeLeaf, smallLeaf, solid]
+    const treeLeafJ = leaf('leaf-j', 'uTreeNear', { uTreeNear: U.uTreeNear }, t.blossom)
+    const smallLeafJ = leaf('leaf-small-j', 'uSmall', small, t.blossom)
+    this.mats = [treeBark, treeLeaf, smallLeaf, solid, treeLeafJ, smallLeafJ]
     for (let k = 0; k < KINDS; k++) {
-      const set = k < TREE_KINDS ? [treeBark, treeLeaf, solid] : [treeBark, smallLeaf, solid]
+      const set = IS_TREE[k] ? [treeBark, BLOSSOM_MAP[k] ? treeLeafJ : treeLeaf, solid] : [treeBark, BLOSSOM_MAP[k] ? smallLeafJ : smallLeaf, solid]
       const mesh = new THREE.InstancedMesh(this.geos[k], set, NEAR_CAP[k])
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
       const tint = new THREE.InstancedBufferAttribute(new Float32Array(NEAR_CAP[k] * 3), 3)
@@ -141,7 +171,7 @@ export class Vegetation {
       mesh.count = 0
       mesh.frustumCulled = false
       mesh.receiveShadow = true
-      mesh.castShadow = k !== KIND.fern && k !== KIND.dry
+      mesh.castShadow = k !== KIND.fern && k !== KIND.dry && k !== KIND.sasa
       const n: Near = { mesh, tint, shadow: 0 }
       let full = 0
       // shadow casters are packed first, so the shadow pass only draws those
@@ -161,13 +191,15 @@ export class Vegetation {
 
   /** Photographs every tree from four sides into one texture, for the distant billboards. */
   private bakeAtlas(renderer: THREE.WebGLRenderer, t: GameTextures) {
-    this.atlas = new THREE.WebGLRenderTarget(2048, 1024, {
-      generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, samples: 4, anisotropy: 4,
+    this.atlas = new THREE.WebGLRenderTarget(2048, ATLAS_H, {
+      generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 4,
     })
-    const mk = (leafy: boolean) =>
+    // each picture is drawn with antialiasing into a small target, then copied into place
+    const shotRT = new THREE.WebGLRenderTarget(512, 256, { samples: 4, generateMipmaps: false, minFilter: THREE.LinearFilter })
+    const mk = (leafy: boolean, map = t.foliage) =>
       new THREE.ShaderMaterial({
         side: THREE.DoubleSide,
-        uniforms: { map: { value: leafy ? t.foliage : t.bark } },
+        uniforms: { map: { value: leafy ? map : t.bark } },
         vertexShader: `attribute vec3 color; varying vec2 vU; varying float vA; varying vec3 vN;
           void main(){ vU = uv; vA = color.r; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
         fragmentShader: leafy
@@ -179,6 +211,7 @@ export class Vegetation {
       })
     const bm = mk(false)
     const lm = mk(true)
+    const lmJ = mk(true, t.blossom)
     const scene = new THREE.Scene()
     const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200)
     const old = { rt: renderer.getRenderTarget(), auto: renderer.autoClear, col: renderer.getClearColor(new THREE.Color()), a: renderer.getClearAlpha() }
@@ -186,6 +219,8 @@ export class Vegetation {
     renderer.setRenderTarget(this.atlas)
     renderer.setClearColor(0, 0)
     renderer.clear()
+    const box = new THREE.Box2()
+    const to = new THREE.Vector2()
     const shot = (meshes: THREE.Mesh[], x: number, y: number, w: number, S: number) => {
       scene.clear()
       scene.add(...meshes)
@@ -195,18 +230,27 @@ export class Vegetation {
       cam.top = 0.98 * S
       cam.position.set(0, 0, 100)
       cam.updateProjectionMatrix()
-      this.atlas.viewport.set(x, y, w, 256)
-      this.atlas.scissor.set(x + 1, y + 1, w - 2, 254)
-      this.atlas.scissorTest = true
-      renderer.setRenderTarget(this.atlas)
+      shotRT.viewport.set(0, 0, w, 256)
+      shotRT.scissor.set(1, 1, w - 2, 254)
+      shotRT.scissorTest = false
+      renderer.setRenderTarget(shotRT)
+      renderer.clear()
+      shotRT.scissorTest = true
+      renderer.setRenderTarget(shotRT)
       renderer.render(scene, cam)
+      shotRT.scissorTest = false
+      box.min.set(0, 0)
+      box.max.set(w, 256)
+      to.set(x, y)
+      renderer.copyTextureToTexture(shotRT.texture, this.atlas.texture, box, to)
     }
-    for (let k = 0; k < TREE_KINDS; k++) {
+    for (let k = 0; k < KINDS; k++) {
+      if (!IS_TREE[k]) continue
       const S = this.squareOf(k)
       for (let a = 0; a < 4; a++) {
-        const m = new THREE.Mesh(this.geos[k], [bm, lm, bm])
+        const m = new THREE.Mesh(this.geos[k], [bm, BLOSSOM_MAP[k] ? lmJ : lm, bm])
         m.rotation.y = (a * Math.PI) / 2 + 0.3
-        const cell = k * 4 + a
+        const cell = cellOf(TREE_SLOT[k], a)
         shot([m], (cell % 8) * 256, Math.floor(cell / 8) * 256, 256, S)
       }
     }
@@ -226,13 +270,17 @@ export class Vegetation {
       }
       shot(ms, c < 2 ? 1024 + c * 512 : (c - 2) * 512, c < 2 ? 512 : 768, 512, 20)
     }
-    this.atlas.scissorTest = false
-    this.atlas.viewport.set(0, 0, 2048, 1024)
+    // one empty pass over the atlas has the renderer build its mip-maps
+    renderer.setRenderTarget(this.atlas)
+    scene.clear()
+    renderer.render(scene, cam)
     renderer.setRenderTarget(old.rt)
     renderer.setClearColor(old.col, old.a)
     renderer.autoClear = old.auto
     bm.dispose()
     lm.dispose()
+    lmJ.dispose()
+    shotRT.dispose()
   }
 
   private squareOf(k: number) {
@@ -254,7 +302,7 @@ export class Vegetation {
     g.setAttribute('iPos', this.farPos)
     g.setAttribute('iTint', this.farTint)
     g.instanceCount = 0
-    const size = Array.from({ length: TREE_KINDS }, (_, k) => this.squareOf(k).toFixed(3))
+    const size = Array.from({ length: TREE_SLOTS }, (_, s) => this.squareOf(TREE_SLOT.indexOf(s)).toFixed(3))
     const m = new THREE.MeshLambertMaterial({ alphaTest: 0.36, side: THREE.DoubleSide })
     m.alphaToCoverage = true
     patch(m, 'far', {
@@ -275,23 +323,25 @@ export class Vegetation {
           /* glsl */ `
           float kind = floor(iTint.w + .01); float rnd = fract(iTint.w);
           float S; vec2 org; vec2 ext; float grow;
-          vClump = step(19.5, kind);
-          if (kind < 19.5) {
-            float SZ[5] = float[5](${size.join(',')});
+          vClump = step(199.5, kind);
+          const float RH = 256. / ${ATLAS_H.toFixed(1)};
+          if (kind < 199.5) {
+            float SZ[${TREE_SLOTS}] = float[${TREE_SLOTS}](${size.join(',')});
             S = SZ[int(kind) / 4];
-            org = vec2(mod(kind, 8.), floor(kind / 8.)) * .125 * vec2(1., 2.);
-            ext = vec2(.125, .25);
+            float cell = kind + (kind > 19.5 ? 12. : 0.);
+            org = vec2(mod(cell, 8.) * .125, floor(cell / 8.) * RH);
+            ext = vec2(.125, RH);
             vFade = smoothstep(uTreeNear - ${FADE.toFixed(1)}, uTreeNear - ${(FADE / 2).toFixed(1)}, fd);
             // thin the forest out gradually: each tree has its own cut-off distance
             float keep = mix(1.02, .22, smoothstep(160., uFarEnd - 170., fd));
             grow = smoothstep(-.05, .02, keep - rnd) * (1. - smoothstep(uFarEnd * .93, uFarEnd, fd));
-            vec3 B[5] = vec3[5](${BARK.map((b) => `vec3(${b.join(',')})`).join(',')});
+            vec3 B[${TREE_SLOTS}] = vec3[${TREE_SLOTS}](${BARK.map((b) => `vec3(${b.join(',')})`).join(',')});
             vBark = B[int(kind) / 4];
           } else {
-            float c = kind - 20.;
+            float c = kind - 200.;
             S = 20.;
-            org = c < 1.5 ? vec2(.5 + c * .25, .5) : vec2((c - 2.) * .25, .75);
-            ext = vec2(.25, .25);
+            org = c < 1.5 ? vec2(.5 + c * .25, 2. * RH) : vec2((c - 2.) * .25, 3. * RH);
+            ext = vec2(.25, RH);
             vFade = 1.;
             grow = smoothstep(uFarEnd * .80, uFarEnd * .97, fd);
             vBark = vec3(.12, .1, .07);
@@ -315,7 +365,7 @@ export class Vegetation {
             vec3 c = vTint * l + vBark * q.g;
             float sn = uSnow * smoothstep(.5, .85, q.b + (l - .6) * .18) * step(.02, q.r);
             c = mix(c * (1. - .22 * uWet), vec3(.80, .85, .92) * (.5 + .45 * l), sn * .9);
-            float mip = max(0., .5 * log2(max(dot(dFdx(vU * vec2(2048., 1024.)), dFdx(vU * vec2(2048., 1024.))), 1.)));
+            float mip = max(0., .5 * log2(max(dot(dFdx(vU * vec2(2048., ${ATLAS_H.toFixed(1)})), dFdx(vU * vec2(2048., ${ATLAS_H.toFixed(1)}))), 1.)));
             diffuseColor = vec4(c, t.a * (1. + mip * .2));
           }`,
         ],
@@ -373,7 +423,7 @@ export class Vegetation {
       const k = Math.min(1, Math.max(0, (cd - 210) / (this.range - 330)))
       const keep = 1.06 - 0.8 * k * k * (3 - 2 * k)
       for (let i = 0; i < d.length && n < FAR_CAP; i += VEG_STRIDE) {
-        if (d[i] >= TREE_KINDS || d[i + 9] > keep) continue
+        if (!IS_TREE[d[i]] || d[i + 9] > keep) continue
         const x = d[i + 1] + ox
         const z = d[i + 3] + oz
         if (cd < near + 50 && (x - cam.x) ** 2 + (z - cam.z) ** 2 < near * near) continue
@@ -385,7 +435,7 @@ export class Vegetation {
         T[q] = d[i + 6]
         T[q + 1] = d[i + 7]
         T[q + 2] = d[i + 8]
-        T[q + 3] = d[i] * 4 + (Math.floor(d[i + 5] * 7.3) & 3) + Math.min(0.97, Math.max(0.01, d[i + 9]))
+        T[q + 3] = TREE_SLOT[d[i]] * 4 + (Math.floor(d[i + 5] * 7.3) & 3) + Math.min(0.97, Math.max(0.01, d[i + 9]))
         n++
       }
     }
@@ -404,7 +454,7 @@ export class Vegetation {
         T[q] = d[i + 5]
         T[q + 1] = d[i + 6]
         T[q + 2] = d[i + 7]
-        T[q + 3] = 20 + d[i + 4] * 2 + ((i / CLUMP_STRIDE) & 1) + 0.5
+        T[q + 3] = 200 + d[i + 4] * 2 + ((i / CLUMP_STRIDE) & 1) + 0.5
         n++
       }
     }
@@ -436,10 +486,10 @@ export class Vegetation {
         const x = d[i + 1] + ox
         const z = d[i + 3] + oz
         const dist = Math.hypot(x - cam.x, z - cam.z)
-        if (dist > (k < TREE_KINDS ? treeR : smallR)) continue
+        if (dist > (IS_TREE[k] ? treeR : smallR)) continue
         const shadow = this.castShadows && dist < sh
         if (!shadow) {
-          const rad = k < TREE_KINDS ? 11 * d[i + 4] : 3 * d[i + 4]
+          const rad = IS_TREE[k] ? (k === KIND.sugi || k === KIND.bamboo ? 16 : 11) * d[i + 4] : 3 * d[i + 4]
           this.sphere.center.set(x, d[i + 2] + rad * 0.6, z)
           this.sphere.radius = rad + 5
           if (!this.frustum.intersectsSphere(this.sphere)) continue
@@ -526,6 +576,22 @@ export class Vegetation {
     }
   }
 
+  /** A new world: drop every cell and take requests to the new worker. */
+  rebind(worker: WorldWorker) {
+    for (const k of this.cells.keys()) this.worker.cancel(k)
+    for (const k of this.clumps.keys()) this.worker.cancel(k)
+    this.cells.clear()
+    this.clumps.clear()
+    this.worker = worker
+    this.cellAt = this.clumpAt = ''
+    this.farDirty = this.nearDirty = true
+    for (const n of this.near) {
+      n.mesh.count = 0
+      n.mesh.visible = false
+    }
+    ;(this.far.geometry as THREE.InstancedBufferGeometry).instanceCount = 0
+  }
+
   setQuality(treeNear: number, range: number, shadowRange: number) {
     U.uTreeNear.value = treeNear
     U.uFarEnd.value = range
@@ -545,7 +611,7 @@ export class Vegetation {
         if (!d) continue
         for (let i = 0; i < d.length; i += VEG_STRIDE) {
           const k = d[i]
-          const solid = k < TREE_KINDS ? 0.42 : k === KIND.cactus ? 0.3 : (k === KIND.rock || k === KIND.slab) && d[i + 4] > 0.75 ? 0.85 : 0
+          const solid = IS_TREE[k] ? (k === KIND.bamboo ? 0.7 : 0.42) : k === KIND.cactus ? 0.3 : (k === KIND.rock || k === KIND.slab) && d[i + 4] > 0.75 ? 0.85 : 0
           if (!solid) continue
           const px = d[i + 1] + cx * VEG_CELL
           const pz = d[i + 3] + cz * VEG_CELL

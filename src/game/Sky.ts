@@ -14,6 +14,10 @@ export const SKY = {
   uDiscCol: { value: new THREE.Color() },
   uFlash: { value: 0 },
   uGroundCol: { value: new THREE.Color() },
+  /** Mount Fuji: how much of it shows, which way it lies, and where its snow starts (0 base, 1 summit) */
+  uFuji: { value: 0 },
+  uFujiDir: { value: new THREE.Vector2(-0.18, -0.98).normalize() },
+  uFujiCap: { value: 0.55 },
 }
 
 const FRAG = /* glsl */ `
@@ -21,6 +25,7 @@ varying vec3 vDir;
 uniform sampler2D uNoise; uniform float uTime; uniform vec2 uCloudOff;
 uniform vec3 uTop; uniform float uCover; uniform float uSoft; uniform vec3 uCloudL; uniform vec3 uCloudD;
 uniform float uStars; uniform float uMoon; uniform float uDisc; uniform vec3 uDiscCol; uniform float uFlash; uniform vec3 uGroundCol;
+uniform float uFuji; uniform vec2 uFujiDir; uniform float uFujiCap;
 ${ATMOS}
 float h13(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 void main(){
@@ -45,6 +50,36 @@ void main(){
   c += uDiscCol * disc * uDisc * mix(9., 2.1 * crater, uMoon);
   c += uDiscCol * uDisc * (pow(max(s, 0.), 900.) * .9 + pow(max(s, 0.), 90.) * .10) * mix(1., .35, uMoon);
 #endif
+  // Mount Fuji, far away on the horizon: a concave cone with a flat top, snow streaming down its gullies
+  if (uFuji > .001 && d.y > -.05 && d.y < .16) {
+    vec2 hz = normalize(d.xz + 1e-5);
+    float da = atan(hz.x * uFujiDir.y - hz.y * uFujiDir.x, dot(hz, uFujiDir));
+    float ad = abs(da);
+    const float E = .19;
+    const float W = 1.;
+    float k = clamp(1. - ad / W, 0., 1.);
+    float h = E * pow(k, 2.7) * (1. + .03 * sin(da * 23.));
+    h = min(h, E * .955 + .0012 * sin(da * 310.));
+    float edge = max(fwidth(d.y), 1e-4) * 1.2;
+    float m = (1. - smoothstep(h - edge, h + edge, d.y)) * smoothstep(-.05, -.02, d.y);
+    if (m > 0.) {
+      float t = clamp(d.y / (E * .955), 0., 1.);
+      float gully = texture2D(uNoise, vec2(da * 5.3 + .2, d.y * 2.1)).g;
+      float rib = .5 + .5 * sin(da * 140. + gully * 6.);
+      float cap = smoothstep(uFujiCap - .03, uFujiCap + .03, t + (gully - .5) * .28 + (rib - .5) * .12 * (1. - t));
+      // flanks: the side facing the sun is bright, the other in shade
+      float slope = sign(da) * (1. - t * .4);
+      vec3 sideDir = normalize(vec3(hz.y, 0., -hz.x)) * slope;
+      vec3 n = normalize(sideDir * .9 - vec3(hz.x, 0., hz.y) * .5 + vec3(0., .55, 0.));
+      float lit = clamp(dot(n, uSunDir) * .8 + .35, .12, 1.2);
+      vec3 alb = mix(vec3(.05, .065, .095) * (.8 + .4 * gully), vec3(.88, .91, .96), cap);
+      vec3 col = alb * (uFogCol * .85 + uFogSun * 1.4 * lit + uDiscCol * .25 * lit * uDisc * (1. - uMoon));
+      float haze = clamp(1. - exp(-uFogDen * 1900.), 0., .85);
+      haze = mix(haze, 1., (1. - smoothstep(0., .35, t)) * .34);
+      col = mix(col, atmosColor(d), haze);
+      c = mix(c, col, m * uFuji);
+    }
+  }
   if (d.y > .004) {
     vec2 p = d.xz / (d.y + .11) * .17;
     vec2 w = uCloudOff * .00016;

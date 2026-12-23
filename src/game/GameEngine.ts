@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { Biome } from '../config/biomes'
+import { BIOME_LABEL, COUNTRY_LABEL, SEASON_LABEL, type Biome, type Country, type Season } from '../config/biomes'
 import { CARS, CAR_IDS, type CarId } from '../config/cars'
 import { PRESETS, SHADOW_PRESETS } from '../config/quality'
 import { clamp } from '../core/noise'
@@ -12,10 +12,13 @@ import { CameraController } from './CameraController'
 import { EnvironmentManager } from './EnvironmentManager'
 import { input, type Command } from './InputManager'
 import { LightingManager } from './LightingManager'
+import { J } from './kinds'
+import { crossingOffset } from './plan'
+import { Petals } from './Petals'
 import { Puffs } from './Precipitation'
 import { RoadGenerator } from './RoadGenerator'
 import { DS } from './RoadPath'
-import { Sky } from './Sky'
+import { SKY, Sky } from './Sky'
 import { TerrainField } from './TerrainField'
 import { telemetry } from './telemetry'
 import { VehicleController } from './VehicleController'
@@ -32,7 +35,7 @@ const START = 520
  */
 export class GameEngine {
   readonly world = new THREE.Group()
-  readonly field = new TerrainField(SEED)
+  field: TerrainField
   readonly audio = new AudioManager()
   readonly vehicles: VehicleManager
   readonly weather: WeatherManager
@@ -44,7 +47,9 @@ export class GameEngine {
   car!: VehicleController
   cameras!: CameraController
   puffs!: Puffs
+  petals!: Petals
   ready = false
+  private wHere = new Float64Array(16)
   private off: (() => void)[] = []
   private forward = new THREE.Vector3()
   private v = new THREE.Vector3()
@@ -61,6 +66,7 @@ export class GameEngine {
   constructor(readonly renderer: THREE.WebGLRenderer, readonly scene: THREE.Scene, readonly camera: THREE.PerspectiveCamera) {
     installFog()
     const s = useGame.getState()
+    this.field = new TerrainField(SEED, s.country, s.season)
     this.vehicles = new VehicleManager(s.car)
     this.weather = new WeatherManager(s.weather)
     scene.add(this.world)
@@ -86,17 +92,19 @@ export class GameEngine {
 
     step(0.56, 'Surveying the road')
     await nextFrame()
-    this.worker = new WorldWorker(SEED)
+    this.worker = new WorldWorker({ seed: SEED, country: this.field.country, season: this.field.season })
     this.sky = new Sky(this.renderer)
     this.lighting = new LightingManager(this.sky)
     this.road = new RoadGenerator(this.field, textures)
     step(0.6, 'Growing trees')
     await nextFrame()
     this.environment = new EnvironmentManager(this.field, this.worker, this.renderer, textures)
-    this.car = new VehicleController(this.field, this.environment.vegetation)
+    this.car = new VehicleController(this.field, this.environment)
+    this.weather.landSnow = this.landSnow()
     this.cameras = new CameraController(this.camera, this.field)
     this.puffs = new Puffs()
-    this.world.add(this.sky.mesh, this.lighting.group, this.road.group, this.environment.group, this.vehicles.root, this.puffs.mesh, this.weather.rainAndSnow.group)
+    this.petals = new Petals()
+    this.world.add(this.sky.mesh, this.lighting.group, this.road.group, this.environment.group, this.vehicles.root, this.puffs.mesh, this.weather.rainAndSnow.group, this.petals.mesh)
 
     this.lighting.reflects(this.road.roadMaterial)
     this.lighting.reflects(this.road.metalMaterial)
@@ -134,6 +142,7 @@ export class GameEngine {
     for (;;) {
       if (this.disposed) return
       if (this.worker.failed) throw new Error(`The landscape could not be generated: ${this.worker.failed}`)
+      this.environment.roadIndex = this.car.roadIndex
       this.environment.update(this.camera, 1)
       this.road.update(this.car.roadIndex, 12)
       const r = this.environment.readiness
@@ -222,8 +231,12 @@ export class GameEngine {
     if (key !== this.qualityKey) {
       this.qualityKey = key
       this.environment.vegetation.setQuality(q.treeNear, Math.min(q.treeRange, s.renderDistance * 0.45), size ? span + 6 : 0)
+      this.environment.structures.castShadows = size > 0
+      this.environment.structures.shadowRange = span + 10
+      this.environment.structures.ahead = Math.min(3400, s.renderDistance * 0.75)
       this.environment.grass.setQuality(q.grassReach, q.grassPerCell)
       this.weather.rainAndSnow.quality = q.particles
+      this.petals.quality = q.particles
       const rebuild = this.lighting.setShadows(size, span)
       if (rebuild && !first) this.scene.traverse((o) => {
         const m = (o as THREE.Mesh).material
@@ -255,11 +268,91 @@ export class GameEngine {
     this.stuck = 0
   }
 
+  private soundTimer = 0
+  private sounds = { warbler: 0, cicada: 0, frogs: 0, city: 0, water: 0, bell: 0, chime: 0 }
+  /** what you would hear here in Japan, worked out a few times a second */
+  private japanSounds(b: Float64Array, night: number, rain: number) {
+    const s = this.sounds
+    this.soundTimer -= 1
+    if (this.soundTimer > 0) return s
+    this.soundTimer = 15
+    const f = this.field
+    const c = this.car
+    const season = f.season
+    const country = b[J.sakura] + b[J.satoyama] + b[J.bamboo] + b[J.fuji] + 0.5 * b[J.kyoto]
+    s.warbler = season === 'spring' || season === 'summer' ? country * (1 - night) : 0
+    s.cicada = season === 'summer' ? (country + 0.4 * b[J.tokyo]) * (1 - 0.85 * night) * (1 - rain) : 0
+    s.frogs = (season === 'spring' || season === 'summer') && night > 0.5 ? b[J.satoyama] : 0
+    s.city = b[J.tokyo]
+    let wet = 0
+    for (const [dx, dz] of [[50, 0], [-50, 0], [0, 50], [0, -50]]) if (f.natural(c.x + dx, c.z + dz) < 0.5) wet++
+    s.water = Math.min(1, wet / 2) * (1 - b[J.tokyo])
+    const k = Math.floor(c.roadIndex)
+    s.bell = 0
+    for (const side of [-1, 1] as const) {
+      const use = f.plan.at(k, side).use
+      if (use === 'temple' || use === 'shrine' || use === 'pagoda' || use === 'gates') s.bell = 1
+    }
+    s.chime = b[J.tokyo] > 0.5 && Math.abs(crossingOffset(f, c.roadIndex * DS)) < 14 ? 1 : 0
+    return s
+  }
+
+  /** Snow on the ground all winter outside Farworld */
+  private landSnow() {
+    return this.field.abroad && this.field.season === 'winter' ? 0.78 : 0
+  }
+
+  /**
+   * Go to another country, season or place. A new country is a new road; a new season in the same country keeps
+   * the road and the car where they are. Car, speed, weather and distance carry over.
+   */
+  async go(country: Country, season: Season, biome?: Biome) {
+    const g = useGame.getState()
+    if (g.travelling || !this.ready) return
+    if (country === this.field.country && season === this.field.season) {
+      if (biome) await this.travel(biome)
+      return
+    }
+    const label = biome ? BIOME_LABEL[biome] : country !== this.field.country ? COUNTRY_LABEL[country] : `${SEASON_LABEL[season]} in ${COUNTRY_LABEL[country]}`
+    g.set({ travelling: label, panel: null })
+    await new Promise((r) => setTimeout(r, 420))
+    const speed = this.car.v
+    const d = this.car.distance
+    const keep = country === this.field.country
+    const progress = -this.car.z
+    const index = this.car.roadIndex
+    const field = new TerrainField(SEED, country, season)
+    this.worker.dispose()
+    this.worker = new WorldWorker({ seed: SEED, country, season })
+    this.field = field
+    this.environment.rebind(field, this.worker)
+    this.road.rebind(field)
+    this.car.field = field
+    this.cameras.field = field
+    let i = keep ? Math.max(60, index) : START
+    if (biome) i = field.path.indexAtProgress(field.nextBiomeProgress(keep ? progress : 0, biome))
+    this.car.place(i, Math.max(0, speed))
+    this.car.distance = d
+    this.weather.landSnow = this.landSnow()
+    useGame.setState({ country, season })
+    this.cameras.snap()
+    this.cameras.update(0, this.car, input.drag, false)
+    this.hold = true
+    try {
+      await this.settle(() => {})
+    } catch (e) {
+      console.error('[engine] go:', e)
+    }
+    this.hold = false
+    await new Promise((r) => setTimeout(r, 80))
+    g.set({ travelling: null })
+  }
+
   /** Jump ahead to the next stretch of a biome. Speed, car, weather and distance all carry over. */
   async travel(biome: Biome) {
     const g = useGame.getState()
     if (g.travelling || !this.ready) return
-    g.set({ travelling: biome, panel: null })
+    g.set({ travelling: BIOME_LABEL[biome], panel: null })
     await new Promise((r) => setTimeout(r, 420))
     const speed = this.car.v
     const d = this.car.distance
@@ -361,11 +454,42 @@ export class GameEngine {
     this.lighting.headlights(w.lamps * w.lamps, this.v.set(0, lamp[1], lamp[2] + 0.1).applyEuler(root.rotation).add(root.position), this.forward)
     this.road.update(car.roadIndex)
     this.road.setWetness(w.wet, w.snow)
+    U.uNight.value = clamp(w.lamps * 0.85 + w.stars * 0.15, 0, 1)
+    this.environment.roadIndex = car.roadIndex
     this.renderer.toneMappingExposure = w.exposure
     this.environment.update(this.camera, dt)
     this.dust(dt)
     this.puffs.update(dt, this.camera.position)
+    this.seasonal(dt)
     this.report(dt)
+  }
+
+  /** Mount Fuji on the horizon and petals or leaves in the air, wherever they belong */
+  private seasonal(dt: number) {
+    const f = this.field
+    const cam = this.camera.position
+    const s = this.weather.state
+    if (!f.abroad) {
+      SKY.uFuji.value = 0
+      this.petals.amount = 0
+      this.petals.update(dt, cam, s.wind, 1)
+      return
+    }
+    const w = f.biomeAt(cam.x, cam.z, this.wHere)
+    SKY.uFuji.value = clamp(w[J.fuji] + 0.85 * w[J.sakura] + 0.7 * w[J.satoyama] + 0.25 * w[J.bamboo] + 0.12 * w[J.tokyo] + 0.05 * w[J.kyoto], 0, 1)
+    SKY.uFujiCap.value = { spring: 0.44, summer: 0.8, autumn: 0.62, winter: 0.26 }[f.season]
+    let a = 0
+    if (f.season === 'spring') {
+      a = w[J.sakura] * 0.9 + w[J.kyoto] * 0.35 + w[J.fuji] * 0.2 + w[J.satoyama] * 0.15 + w[J.tokyo] * 0.15
+      const use = f.plan.at(Math.floor(this.car.roadIndex), this.car.lat < 0 ? -1 : 1).use
+      a *= use === 'tunnel' ? 1.5 : use === 'avenue' ? 1.15 : 0.55
+      // pushing through the trees at speed shakes more loose
+      a *= 1 + 0.5 * Math.min(1, Math.abs(this.car.v) / 25) * clamp(w[J.sakura] * 2 - 1, 0, 1)
+    } else if (f.season === 'autumn') a = 0.55 * (w[J.kyoto] * 0.8 + w[J.sakura] * 0.6 + w[J.fuji] * 0.45 + w[J.satoyama] * 0.45 + w[J.bamboo] * 0.15)
+    this.petals.setKind(f.season === 'autumn' ? 'leaves' : 'petals')
+    this.petals.amount = clamp(a * (1 - 0.7 * s.rain) * (1 - s.snowfall), 0, 1.3)
+    const light = clamp(0.25 + 0.16 * s.sunPower * s.dip + 0.25 * s.hemiPower, 0.1, 1.3) * (1 - 0.6 * s.stars)
+    this.petals.update(dt, cam, s.wind, light)
   }
 
   private say(notice: string) {
@@ -379,7 +503,8 @@ export class GameEngine {
     const b = this.field.biomeAt(c.x, c.z)
     this.audio.update(dt, {
       speed: c.v, throttle: c.throttle, brake: c.brake, skid: c.skid, offRoad: c.offRoad, rain: w.rain, snow: w.snow, wind: w.wind,
-      night: w.stars, life: 1 - 0.75 * b[4], cockpit: this.cameras.mode === 'cockpit',
+      night: w.stars, life: Math.max(0, 1 - 0.75 * b[4] - 0.9 * b[9]), cockpit: this.cameras.mode === 'cockpit',
+      ...(this.field.abroad ? this.japanSounds(b, w.stars, w.rain) : {}),
     })
     telemetry.kmh = Math.abs(c.v) * 3.6
     telemetry.reverse = c.v < -0.3
@@ -451,6 +576,7 @@ export class GameEngine {
     this.lighting?.dispose()
     this.sky?.dispose()
     this.puffs?.dispose()
+    this.petals?.dispose()
     this.worker?.dispose()
   }
 }

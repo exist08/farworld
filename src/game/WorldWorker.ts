@@ -1,4 +1,4 @@
-import type { Job } from './terrain.worker'
+import type { Job, WorldSpec } from './terrain.worker'
 
 type Request = Job extends infer J ? (J extends { id: number } ? Omit<J, 'id'> : never) : never
 
@@ -20,7 +20,7 @@ export class WorldWorker {
   private queue = new Map<string, Pending>()
   failed: string | null = null
 
-  constructor(seed: number) {
+  constructor(spec: WorldSpec) {
     this.worker = new Worker(new URL('./terrain.worker.ts', import.meta.url), { type: 'module' })
     this.worker.onmessage = (e: MessageEvent<{ id: number; data: never }>) => {
       const p = this.inflight.get(e.data.id)
@@ -32,7 +32,7 @@ export class WorldWorker {
       this.failed = e.message || 'The terrain worker stopped.'
       console.error('[world] terrain worker error:', e.message, e.filename, e.lineno)
     }
-    this.worker.postMessage({ seed })
+    this.worker.postMessage(spec)
   }
 
   request<T>(key: string, req: Request, priority: number, done: (data: T) => void) {

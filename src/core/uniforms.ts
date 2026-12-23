@@ -19,5 +19,9 @@ export const U = {
   uGround: { value: null as THREE.Texture | null },
   uTreeNear: { value: 120 },
   uFarEnd: { value: 1000 },
+  /** 0 by day, 1 at night: how brightly signs, windows and lamps shine */
+  uNight: { value: 0 },
+  /** snow lying on the land because of the season, whatever the weather */
+  uSnowRoad: { value: 0 },
 }
 export type SharedUniforms = typeof U

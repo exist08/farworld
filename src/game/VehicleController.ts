@@ -1,7 +1,6 @@
 import { clamp, damp, lerp, sstep } from '../core/noise'
 import { DS, type RoadHit } from './RoadPath'
 import { BARRIER_LAT, type TerrainField } from './TerrainField'
-import type { Vegetation } from './Vegetation'
 
 export interface DriveInput {
   throttle: number
@@ -15,6 +14,11 @@ const TRACK = 1.56
 const HALF_W = 0.95
 const VMAX = 53
 /** Lane centre. Traffic keeps left. */
+/** anything the car can hit off the road */
+export interface Obstacles {
+  obstacles(x: number, z: number, r: number, hit: (x: number, z: number, radius: number) => void): void
+}
+
 export const LANE_CENTRE = -1.78
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
@@ -71,7 +75,7 @@ export class VehicleController {
   private bump = 0
   private hit: RoadHit = { i: 0, lat: 0, y: 0, heading: 0, curvature: 0, bank: 0 }
 
-  constructor(private field: TerrainField, private vegetation: Vegetation | null) {}
+  constructor(public field: TerrainField, private vegetation: Obstacles | null) {}
 
   /** Put the car in its lane at road sample i. */
   place(i: number, speed = 0) {

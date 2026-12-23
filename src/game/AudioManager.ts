@@ -16,6 +16,14 @@ export interface AudioFrame {
   /** birdsong and insects: how alive the surroundings are */
   life: number
   cockpit: boolean
+  /** Japan's sounds, 0..1 each; Farworld leaves them out */
+  warbler?: number
+  cicada?: number
+  frogs?: number
+  city?: number
+  water?: number
+  bell?: number
+  chime?: number
 }
 
 const GEARS = [0, 11, 19, 28, 38, 54]
@@ -29,7 +37,10 @@ export class AudioManager {
   private noise!: AudioBuffer
   private engines = new Map<CarId, AudioBuffer>()
   private engine: { src: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode; car: CarId } | null = null
-  private loops!: Record<'wind' | 'road' | 'rain' | 'drops' | 'skid' | 'gravel' | 'breeze' | 'crickets', { gain: GainNode; filter: BiquadFilterNode }>
+  private loops!: Record<'wind' | 'road' | 'rain' | 'drops' | 'skid' | 'gravel' | 'breeze' | 'crickets' | 'city' | 'hum' | 'water' | 'cicada' | 'frogs', { gain: GainNode; filter: BiquadFilterNode }>
+  private warble = 6
+  private toll = 12
+  private chimed = 0
   private settings: Settings | null = null
   private car: CarId = 'cyberpunk'
   private gear = 1
@@ -86,6 +97,11 @@ export class AudioManager {
       gravel: loop('bandpass', 900, 0.6, this.makeDrops(0.5)),
       breeze: loop('bandpass', 300, 0.9),
       crickets: loop('highpass', 2500, 0.5, this.makeCrickets()),
+      city: loop('lowpass', 210, 0.6),
+      hum: loop('bandpass', 620, 1.4),
+      water: loop('bandpass', 1100, 0.9, this.makeDrops(2.2)),
+      cicada: loop('bandpass', 4600, 0.8, this.makeCicadas()),
+      frogs: loop('lowpass', 1800, 0.6, this.makeFrogs()),
     }
     this.setCar(car)
     if (this.settings) this.apply(this.settings)
@@ -148,6 +164,54 @@ export class AudioManager {
   }
 
   /** A loop of whole engine cycles at 2000 rpm; pitch follows revs through playback rate. */
+  /** a summer cicada: a fast pulsing whine that swells and fades, four seconds that loop cleanly */
+  private makeCicadas() {
+    const c = this.ctx!
+    const sr = c.sampleRate
+    const n = sr * 4
+    const b = c.createBuffer(2, n, sr)
+    const r = mulberry(31)
+    for (let ch = 0; ch < 2; ch++) {
+      const d = b.getChannelData(ch)
+      const ph = ch * 0.37
+      for (let i = 0; i < n; i++) {
+        const t = i / sr
+        const carrier = Math.sin(2 * Math.PI * (4800 + ch * 40) * t + 0.6 * Math.sin(2 * Math.PI * 12 * t))
+        const pulse = Math.pow(0.5 + 0.5 * Math.sin(2 * Math.PI * 190 * t), 3)
+        const swell = Math.pow(Math.sin(Math.PI * (t / 4 + ph)), 2)
+        d[i] = (carrier * pulse * (0.3 + 0.7 * swell) + (r() - 0.5) * 0.06) * 0.35
+      }
+    }
+    return b
+  }
+
+  /** frogs in the paddies at night: overlapping croaks of a few quick pulses */
+  private makeFrogs() {
+    const c = this.ctx!
+    const sr = c.sampleRate
+    const n = sr * 6
+    const b = c.createBuffer(2, n, sr)
+    const r = mulberry(47)
+    for (let ch = 0; ch < 2; ch++) {
+      const d = b.getChannelData(ch)
+      for (let k = 0; k < 70; k++) {
+        const start = Math.floor(r() * n)
+        const f = 380 + 420 * r()
+        const pulses = 3 + Math.floor(r() * 5)
+        const rate = 18 + 14 * r()
+        const amp = 0.08 + 0.22 * r()
+        const len = Math.floor((pulses / rate) * sr)
+        for (let i = 0; i < len; i++) {
+          const t = i / sr
+          const env = Math.pow(Math.max(0, Math.sin(Math.PI * ((t * rate) % 1))), 2) * Math.min(1, (len - i) / (sr * 0.02))
+          const v = Math.sin(2 * Math.PI * f * t) + 0.5 * Math.sin(4 * Math.PI * f * t) + 0.25 * Math.sin(6 * Math.PI * f * t)
+          d[(start + i) % n] += v * env * amp
+        }
+      }
+    }
+    return b
+  }
+
   private makeEngine(v: EngineVoice): AudioBuffer {
     const c = this.ctx!
     const sr = c.sampleRate
@@ -310,6 +374,33 @@ export class AudioManager {
     set(L.breeze.gain.gain, (0.05 + 0.05 * f.wind + 0.16 * f.snow) * gust, 0.6)
     set(L.breeze.filter.frequency, 240 + 260 * gust + f.snow * 260, 0.6)
     set(L.crickets.gain.gain, 0.5 * f.night * f.life * (1 - k * 0.7), 0.8)
+    // Japan
+    set(L.city.gain.gain, 0.32 * (f.city ?? 0) * (1 - 0.4 * k), 0.8)
+    set(L.hum.gain.gain, 0.05 * (f.city ?? 0) * (1 - f.night * 0.5), 0.8)
+    set(L.water.gain.gain, 0.14 * (f.water ?? 0) * (1 - k * 0.6), 0.8)
+    set(L.cicada.gain.gain, 0.09 * (f.cicada ?? 0) * (1 - k * 0.5), 1.2)
+    set(L.frogs.gain.gain, 0.22 * (f.frogs ?? 0) * (1 - k * 0.6), 1.2)
+    if (!this.paused) {
+      this.warble -= dt
+      if (this.warble <= 0) {
+        this.warble = 7 + Math.random() * 12
+        const w = (f.warbler ?? 0) * (1 - f.rain) * (1 - k * 0.5)
+        if (w > 0.15) this.uguisu(w)
+      }
+      this.toll -= dt
+      if (this.toll <= 0) {
+        this.toll = 9
+        if ((f.bell ?? 0) > 0.5 && Math.random() < 0.5) {
+          this.temple()
+          this.toll = 26 + Math.random() * 20
+        }
+      }
+      this.chimed -= dt
+      if ((f.chime ?? 0) > 0.5 && this.chimed <= 0) {
+        this.crossingChime()
+        this.chimed = 6
+      }
+    }
     this.bird -= dt
     if (this.bird <= 0) {
       this.bird = 1.2 + Math.random() * 5
@@ -347,6 +438,98 @@ export class AudioManager {
       g.disconnect()
       pan.disconnect()
     }
+  }
+
+  /** one whistled note with a glide and a little vibrato */
+  private note(o: OscillatorNode, g: GainNode, t: number, d: number, f0: number, f1: number, level: number) {
+    o.frequency.setValueAtTime(f0, t)
+    o.frequency.exponentialRampToValueAtTime(f1, t + d)
+    g.gain.setValueAtTime(0, t)
+    g.gain.linearRampToValueAtTime(level, t + Math.min(0.04, d * 0.3))
+    g.gain.setValueAtTime(level, t + d * 0.75)
+    g.gain.linearRampToValueAtTime(0, t + d)
+  }
+
+  private voice(pan: number) {
+    const c = this.ctx!
+    const p = c.createStereoPanner()
+    p.pan.value = pan
+    const g = c.createGain()
+    g.gain.value = 0
+    const o = c.createOscillator()
+    o.type = 'sine'
+    o.connect(g).connect(p).connect(this.worldBus)
+    o.onended = () => {
+      o.disconnect()
+      g.disconnect()
+      p.disconnect()
+    }
+    return { o, g }
+  }
+
+  /** the Japanese bush warbler's spring song: a long rising whistle, then ho-ke-kyo */
+  private uguisu(level: number) {
+    const c = this.ctx!
+    const { o, g } = this.voice(Math.random() * 1.4 - 0.7)
+    const v = 0.045 * level
+    let t = c.currentTime + 0.05
+    const s = 0.92 + Math.random() * 0.16
+    this.note(o, g, t, 1.15, 1050 * s, 1260 * s, v * 0.8)
+    t += 1.45
+    this.note(o, g, t, 0.13, 1500 * s, 1560 * s, v)
+    t += 0.17
+    this.note(o, g, t, 0.09, 1750 * s, 2650 * s, v)
+    t += 0.12
+    this.note(o, g, t, 0.42, 2150 * s, 1880 * s, v)
+    o.start()
+    o.stop(t + 0.5)
+  }
+
+  /** a temple bell somewhere off in the trees: deep, slightly out-of-tune partials that hum for a long time */
+  private temple() {
+    const c = this.ctx!
+    const out = c.createGain()
+    out.gain.value = 0.11
+    const p = c.createStereoPanner()
+    p.pan.value = Math.random() * 1.2 - 0.6
+    out.connect(p).connect(this.worldBus)
+    const t = c.currentTime + 0.05
+    const base = 96 + Math.random() * 12
+    for (const [m, a, d] of [[1, 1, 9], [1.004, 0.8, 9], [2.02, 0.5, 6], [2.94, 0.34, 4], [4.16, 0.22, 2.6], [5.43, 0.14, 1.8]] as const) {
+      const o = c.createOscillator()
+      o.type = 'sine'
+      o.frequency.value = base * m
+      const g = c.createGain()
+      g.gain.setValueAtTime(0, t)
+      g.gain.linearRampToValueAtTime(a, t + 0.012)
+      g.gain.exponentialRampToValueAtTime(0.0008, t + d)
+      o.connect(g).connect(out)
+      o.start(t)
+      o.stop(t + d + 0.1)
+      o.onended = () => {
+        o.disconnect()
+        g.disconnect()
+      }
+    }
+    setTimeout(() => {
+      out.disconnect()
+      p.disconnect()
+    }, 10500)
+  }
+
+  /** the two-tone chirp of a pedestrian crossing signal */
+  private crossingChime() {
+    const c = this.ctx!
+    const { o, g } = this.voice(Math.random() * 0.8 - 0.4)
+    let t = c.currentTime + 0.05
+    for (let k = 0; k < 4; k++) {
+      this.note(o, g, t, 0.09, 2900, 2800, 0.03)
+      t += 0.14
+      this.note(o, g, t, 0.12, 2300, 2250, 0.03)
+      t += 0.42
+    }
+    o.start()
+    o.stop(t + 0.1)
   }
 
   private burst(freq: number, q: number, level: number, attack: number, decay: number, when = 0) {

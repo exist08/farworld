@@ -98,9 +98,22 @@ kbd { font: inherit; }
 .tray-weather button { display: grid; justify-items: center; gap: 6px; padding: 14px 4px 9px; border-radius: 10px; font-size: 15px; }
 .tray-weather svg { width: 32px; height: 32px; }
 .tray-weather button[aria-pressed='true'] { background: var(--route); color: var(--pine); font-weight: 700; }
-.tray-places { grid-template-columns: repeat(5, 132px); }
-.place { position: relative; height: 84px; border-radius: 10px; overflow: hidden; text-align: left; font-weight: 700; line-height: 1.15; }
-.place span { position: absolute; left: 11px; right: 8px; bottom: 7px; text-shadow: 0 1px 5px rgb(0 0 0 / 0.55); }
+.tray-places { grid-template-columns: 1fr; gap: 10px; }
+.places-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.tabs, .seasons { display: flex; gap: 4px; }
+.tabs button, .seasons button { min-height: 36px; padding: 3px 14px 0; border-radius: 8px; font-weight: 600; }
+.tabs button[aria-selected='true'] { background: rgb(244 242 232 / 0.16); box-shadow: inset 0 -3px 0 var(--route); }
+.seasons button { font-size: 15px; color: var(--soft); }
+.seasons button[aria-pressed='true'] { background: var(--route); color: var(--pine); font-weight: 700; }
+.places-grid { display: grid; grid-template-columns: repeat(5, 150px); gap: 8px; }
+.tray-places-6 .places-grid { grid-template-columns: repeat(3, 206px); }
+.place { position: relative; display: grid; align-content: start; padding: 0 0 10px; border-radius: 10px; overflow: hidden; text-align: left; background: rgb(244 242 232 / 0.06); }
+.place[data-on='true'] { box-shadow: inset 0 0 0 2px var(--route); }
+.place-shot { position: relative; display: block; aspect-ratio: 16 / 9; margin-bottom: 8px; overflow: hidden; }
+.place-shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.place-name { padding: 0 10px; font-weight: 700; line-height: 1.15; }
+.place-about { padding: 3px 10px 0; font-size: 13px; line-height: 1.25; color: var(--soft); }
+.place-here { position: absolute; top: 6px; left: 6px; padding: 3px 7px 1px; border-radius: 6px; background: var(--route); color: var(--pine); font-size: 12px; font-weight: 700; }
 .place-countryside { background: radial-gradient(120% 70% at 20% 108%, #5f7f35 60%, transparent 61%), radial-gradient(120% 60% at 90% 100%, #88a050 60%, transparent 61%), linear-gradient(#4b86c8, #bcd6ea 70%); }
 .place-forest { background: repeating-linear-gradient(90deg, #26301a 0 7px, transparent 7px 23px), linear-gradient(#6d3a1b, #a8602a 45%, #4a4622); }
 .place-mountain { background: conic-gradient(from 146deg at 34% 16%, #7b7f80 0 34deg, #5a6266 34deg 68deg, transparent 68deg), conic-gradient(from 142deg at 74% 34%, #8c908f 0 38deg, #666d70 38deg 76deg, transparent 76deg), linear-gradient(#5d90c6, #cfdeea 80%); }
@@ -108,7 +121,8 @@ kbd { font: inherit; }
 .place-desert { background: linear-gradient(transparent 64%, #d5a56b 65%, #bd8449), linear-gradient(90deg, transparent 12%, #a65c39 12% 40%, transparent 40% 58%, #b46c46 58% 92%, transparent 92%) 0 34px / 100% 22px no-repeat, linear-gradient(#5a94cd, #ecd9ba 66%); }
 @media (hover: hover) {
   .tray-weather button:not([aria-pressed='true']):hover, .car-card:not([data-on='true']):hover { background: rgb(244 242 232 / 0.12); }
-  .place:hover { box-shadow: inset 0 0 0 2px var(--paint); }
+  .place:not([data-on='true']):hover { background: rgb(244 242 232 / 0.12); }
+  .tabs button[aria-selected='false']:hover, .seasons button[aria-pressed='false']:hover { background: rgb(244 242 232 / 0.1); }
 }
 
 .notice { position: absolute; top: 26%; left: 50%; transform: translate(-50%, -6px); padding: 9px 18px 7px; border-radius: 10px; background: var(--glass); font-size: 17px; font-weight: 600; text-align: center; opacity: 0; transition: opacity 0.3s, transform 0.3s var(--ease); }
@@ -201,16 +215,17 @@ input[type='checkbox']:checked::before { transform: translateX(22px); background
 }
 @media (max-width: 860px) {
   .tray-weather { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .tray-places { grid-template-columns: repeat(5, minmax(0, 1fr)); width: calc(100vw - 24px); }
+  .tray-places { width: calc(100vw - 24px); }
+  .places-grid, .tray-places-6 .places-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 620px) {
   .tray-cars { grid-template-columns: repeat(5, 150px); justify-content: start; width: 100%; overflow-x: auto; scrollbar-width: none; }
   .car-card { padding: 0 10px 10px; }
   .car-card p { display: none; }
   .car-card h3 { margin-bottom: 7px; font-size: 16px; }
-  .tray-places { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .place { height: 64px; }
-  .place:first-child { grid-column: 1 / -1; }
+  .places-grid, .tray-places-6 .places-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 52vh; overflow-y: auto; }
+  .place-about { display: none; }
+  .seasons button, .tabs button { padding: 3px 10px 0; }
   .tray-weather { grid-template-columns: repeat(3, 1fr); width: calc(100vw - 24px); }
   .sign { min-width: 0; padding: 11px 15px 7px; }
   .sign-here { font-size: 17px; }

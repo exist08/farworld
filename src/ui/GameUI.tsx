@@ -1,5 +1,5 @@
-import { useEffect, useRef, type MouseEvent } from 'react'
-import { BIOMES, BIOME_LABEL } from '../config/biomes'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { BIOME_ABOUT, BIOME_LABEL, COUNTRIES, COUNTRY_BIOMES, COUNTRY_LABEL, HAS_SEASONS, SEASONS, SEASON_LABEL, type Country, type Season } from '../config/biomes'
 import { CARS, CAR_IDS } from '../config/cars'
 import { WEATHERS, WEATHER_LABEL } from '../config/weather'
 import { engine } from '../game/GameScene'
@@ -127,14 +127,57 @@ function WeatherPanel() {
   )
 }
 
+const PREVIEW = `${import.meta.env.BASE_URL}assets/previews/`
+
 function PlacesPanel() {
+  const { country, season } = useGame()
+  const [tab, setTab] = useState<Country>(country)
+  const [pick, setPick] = useState<Season>(season)
+  const here = tab === country ? telemetry.biome : null
+  const seasons = HAS_SEASONS[tab]
+  const chooseSeason = (s: Season) => {
+    setPick(s)
+    // in the country you are in, the season changes around you; elsewhere it waits for you to pick a place
+    if (tab === country && s !== season) void engine?.go(country, s)
+  }
   return (
-    <section className="tray tray-places" aria-label="Go to">
-      {BIOMES.map((b) => (
-        <button key={b} type="button" className={`place place-${b}`} onClick={() => void engine?.travel(b)}>
-          <span>{BIOME_LABEL[b]}</span>
-        </button>
-      ))}
+    <section className={`tray tray-places tray-places-${COUNTRY_BIOMES[tab].length}`} aria-label="Go to">
+      <div className="places-head">
+        <div className="tabs" role="tablist" aria-label="Country">
+          {COUNTRIES.map((c) => (
+            <button key={c} type="button" role="tab" aria-selected={tab === c} onClick={() => setTab(c)}>
+              {COUNTRY_LABEL[c]}
+            </button>
+          ))}
+        </div>
+        {seasons && (
+          <div className="seasons" role="group" aria-label="Season">
+            {SEASONS.map((s) => (
+              <button key={s} type="button" aria-pressed={(tab === country ? season : pick) === s} onClick={() => chooseSeason(s)}>
+                {SEASON_LABEL[s]}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="places-grid">
+        {COUNTRY_BIOMES[tab].map((b) => (
+          <button
+            key={b}
+            type="button"
+            className="place"
+            data-on={here === b}
+            onClick={() => void engine?.go(tab, tab === country ? season : pick, b)}
+          >
+            <span className={`place-shot place-${b}`}>
+              {tab !== 'farworld' && <img src={`${PREVIEW}${b}.webp`} alt="" loading="lazy" decoding="async" />}
+            </span>
+            <span className="place-name">{BIOME_LABEL[b]}</span>
+            {BIOME_ABOUT[b] && <span className="place-about">{BIOME_ABOUT[b]}</span>}
+            {here === b && <span className="place-here">You are here</span>}
+          </button>
+        ))}
+      </div>
     </section>
   )
 }
@@ -199,7 +242,7 @@ export function GameUI() {
       {phase === 'playing' && !settings.hud && !paused && <p className="hud-hint">Press H to show the controls</p>}
       {phase === 'playing' && paused && <SettingsPanel />}
       <div className="curtain" data-on={!!travelling} aria-hidden={!travelling}>
-        <p>{travelling ? BIOME_LABEL[travelling] : ''}</p>
+        <p>{travelling ?? ''}</p>
       </div>
       {phase !== 'playing' && <LoadingScreen />}
     </>

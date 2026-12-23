@@ -42,6 +42,8 @@ export class WeatherManager {
   private flashes: number[] = []
   private tone = new THREE.Color()
   onThunder: ((delay: number, power: number) => void) | null = null
+  /** snow left on the land by the season */
+  landSnow = 0
 
   constructor(initial: Weather) {
     this.current = initial
@@ -114,7 +116,8 @@ export class WeatherManager {
     U.uFogDen.value = s.density
     U.uFogLow.value = s.mist
     U.uWet.value = s.wet
-    U.uSnow.value = s.snow
+    U.uSnow.value = Math.max(s.snow, this.landSnow)
+    U.uSnowRoad.value = s.snow
     U.uRain.value = s.rain
     U.uWind.value = s.wind
     U.uCloudShade.value = s.cloudShade

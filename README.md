@@ -26,6 +26,9 @@ There are no laps, timers or opponents. The road, the hills, the lakes and every
 
 - **An endless road** with bends, hills, banking, stone walls, fences and guard rails. The landscape is built in a background thread as you go.
 - **Five kinds of scenery** that blend into each other: countryside, autumn forest, mountains, grassland and desert. Drive there, or jump straight to one from the menu.
+- **Japan, with its own endless road:** cherry blossom avenues, the lakes below Mount Fuji, bamboo forest, Kyoto's
+  wooden streets, Tokyo's neon and the rice-paddy countryside. Pick spring, summer, autumn or winter and the trees,
+  ground, petals and sounds change to match. Switching country or place fades across without restarting the drive.
 - **Five cars, switched instantly.** The new car takes over at the same speed, in the same spot, mid-bend if you like.
 - **Six kinds of weather:** sunny, cloudy, rainy, foggy, snowy and night. Each fades into the next over four seconds, along with the light, the road surface, the grip and the sound.
 - **Three cameras:** chase, close and first person.
@@ -169,5 +172,7 @@ compresses the file.
 ## Other licences
 
 - The typeface is [Overpass](https://overpassfont.org), under the SIL Open Font License.
-- The landscape, textures, icon and sounds were made for this project.
+- The Japanese shop and road signs are drawn with [Noto Sans CJK and Noto Serif CJK](https://github.com/notofonts/noto-cjk),
+  under the SIL Open Font License. The shop names are ordinary words and the convenience store is made up.
+- The landscape, textures, buildings, icon and sounds were made for this project.
 - The code has no open-source licence yet, so please ask before reusing it.
