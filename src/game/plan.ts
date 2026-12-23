@@ -25,6 +25,7 @@ export type Use =
   | 'crossing' // a railway crosses here (both sides)
   | 'town' // Kyoto townhouses
   | 'city' // Tokyo blocks
+  | 'pavilion' // Korea: an open pavilion beside the road
 
 export interface Plan {
   use: Use
@@ -71,7 +72,7 @@ export class Planner {
     const h = hash2(k, 7, this.f.seed + 301)
     const prev = hash2(k - 1, 7, this.f.seed + 301)
     if (m === J.bamboo && wm > 0.7 && h < 0.09 && prev >= 0.09) return 'gates'
-    if (m === J.satoyama && wm > 0.7 && h > 0.93 && this.straight(k)) return 'crossing'
+    if (m === J.satoyama && wm > 0.7 && h > 0.93 && this.straight(k) && !this.f.korea) return 'crossing'
     if (m === J.sakura && wm > 0.6 && h > 0.55) return 'tunnel'
     return null
   }
@@ -95,6 +96,19 @@ export class Planner {
       if (m === J.tokyo && wm > 0.45) return plan('city')
       return plan(m === J.sakura ? 'avenue' : 'open')
     }
+    if (this.f.korea)
+      switch (m) {
+        case J.tokyo:
+          return plan('city')
+        case J.kyoto:
+          return plan(r < 0.08 ? 'temple' : r < 0.12 ? 'pagoda' : r < 0.17 ? 'pavilion' : 'town')
+        case J.sakura:
+          return plan(r < 0.07 ? 'pavilion' : r < 0.8 ? 'avenue' : 'open')
+        case J.fuji:
+          return plan(r < 0.05 ? 'temple' : r < 0.08 ? 'pagoda' : r < 0.14 ? 'pavilion' : r < 0.2 ? 'village' : 'open')
+        case J.satoyama:
+          return plan(r < 0.05 ? 'pavilion' : r < 0.3 ? 'village' : r < 0.48 ? 'farm' : 'open')
+      }
     switch (m) {
       case J.tokyo:
         return plan('city')
@@ -137,7 +151,8 @@ export function townLots(f: TerrainField, k: number, side: -1 | 1): Lot[] {
   while (s < s0 + RUN * DS - 4) {
     const seed = hash2(k * 64 + n, side, f.seed + 501)
     const gap = n > 1 && seed < 0.13
-    const w = gap ? 6.5 + 2 * hash2(n, k, 503) : 5 + 3.2 * hash2(n, k * 3 + side, 502)
+    // Kyoto's townhouses are narrow; a hanok sits in a wide yard
+    const w = f.korea ? (gap ? 7 + 3 * hash2(n, k, 503) : 13.5 + 4 * hash2(n, k * 3 + side, 502)) : gap ? 6.5 + 2 * hash2(n, k, 503) : 5 + 3.2 * hash2(n, k * 3 + side, 502)
     out.push({ s, w, gap, seed })
     s += w + (gap ? 0 : 0.15)
     n++

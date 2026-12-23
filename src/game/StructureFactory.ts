@@ -668,6 +668,217 @@ function wall() {
   return g.build()
 }
 
+
+/* ---- South Korea ---- */
+
+const GIWA = col(0.15, 0.155, 0.16)
+const HANJI = col(0.86, 0.82, 0.7)
+const DANCHEONG_GREEN = col(0.1, 0.34, 0.28)
+const DANCHEONG_RED = col(0.5, 0.1, 0.06)
+const GRANITE = col(0.56, 0.54, 0.5)
+const ONGGI = col(0.17, 0.09, 0.05)
+
+/**
+ * Hanok: a stone plinth, timber posts with white walls between, paper-screened doors, and a heavy tiled roof
+ * whose eaves sweep up at the corners. Variant 1 is a temple hall, its eaves painted in dancheong colours.
+ */
+function hanok(temple: boolean) {
+  const g = new G()
+  const w = 12
+  const d = 6.4
+  g.set(M.stone)
+  g.box(0, -1, 0, w + 1.2, 1.55, d + 1.2, GRANITE)
+  g.set(M.plaster)
+  g.box(0, 0.55, 0.2, w - 0.4, 2.75, d - 0.8, col(0.9, 0.89, 0.84))
+  // posts and beams, the timber frame showing through the walls; the instance colour is the timber's
+  g.set(M.wood, 1)
+  const TIMBER = col(1, 1, 1)
+  const posts = 5
+  for (let i = 0; i < posts; i++) {
+    const x = -w / 2 + 0.2 + (i * (w - 0.4)) / (posts - 1)
+    g.box(x, 0.55, -d / 2 + 0.4, 0.26, 2.85, 0.26, TIMBER)
+    g.box(x, 0.55, d / 2 - 0.1, 0.26, 2.85, 0.26, TIMBER)
+  }
+  g.box(0, 3.25, -d / 2 + 0.4, w, 0.3, 0.3, TIMBER)
+  g.box(0, 1.05, -d / 2 + 0.36, w - 0.4, 0.14, 0.12, TIMBER)
+  // paper doors between the posts, and a wooden veranda in front
+  g.set(M.shoji)
+  for (let i = 0; i < posts - 1; i++) {
+    const x = -w / 2 + 0.2 + ((i + 0.5) * (w - 0.4)) / (posts - 1)
+    if (i === 0 && !temple) continue
+    g.box(x, 1.2, -d / 2 + 0.36, 2.3, 1.95, 0.06, HANJI)
+  }
+  g.set(M.wood)
+  g.box(0, 0.4, -d / 2 - 0.25, w - 0.6, 0.16, 1.1, col(0.3, 0.2, 0.12))
+  if (temple) {
+    // painted brackets under the eaves
+    g.set(M.plain)
+    g.box(0, 3.55, -d / 2 + 0.3, w + 0.4, 0.5, 0.6, DANCHEONG_GREEN)
+    g.box(0, 3.4, -d / 2 + 0.05, w + 0.2, 0.16, 0.1, DANCHEONG_RED)
+  }
+  g.set(M.tiles)
+  g.hip(0, 3.6, 0, w + 3.4, d + 3.2, temple ? 3.4 : 2.8, temple ? 0.9 : 0.75, GIWA, 0.42)
+  // the ridge, raised and curving up at both ends
+  g.set(M.plain)
+  g.box(0, 3.6 + (temple ? 3.4 : 2.8) - 0.05, 0, w * 0.6, 0.5, 0.5, col(0.1, 0.1, 0.11))
+  for (const e of [-1, 1]) g.box((e * w * 0.6) / 2, 3.6 + (temple ? 3.4 : 2.8) + 0.25, 0, 0.5, 0.45, 0.45, col(0.1, 0.1, 0.11))
+  return g.build()
+}
+
+/** a dry-stone wall topped with a strip of roof tiles, 10 m long */
+function dolwall() {
+  const g = new G()
+  g.set(M.stone)
+  g.box(0, -0.6, 0, 10, 2.35, 0.8, col(0.34, 0.3, 0.25))
+  g.set(M.tiles)
+  g.gable(0, 1.75, 0, 10.2, 1.3, 0.38, GIWA, GIWA)
+  return g.build()
+}
+
+/** jeongja: an open pavilion on a stone base, four painted posts and a sweeping hipped roof */
+function pavilion() {
+  const g = new G()
+  g.set(M.stone)
+  g.box(0, -0.8, 0, 6.4, 1.4, 6.4, GRANITE)
+  g.set(M.wood)
+  g.box(0, 0.6, 0, 5.4, 0.25, 5.4, col(0.3, 0.2, 0.12))
+  g.set(M.wood, 1)
+  for (const x of [-2.4, 2.4]) for (const z of [-2.4, 2.4]) g.cyl(x, 0.6, z, 0.17, 0.15, 3.0, 8, col(1, 1, 1), false)
+  g.set(M.plain)
+  g.box(0, 3.3, 0, 5.6, 0.45, 5.6, DANCHEONG_GREEN, { top: false })
+  g.box(0, 3.2, -2.82, 5.6, 0.12, 0.06, DANCHEONG_RED)
+  g.set(M.tiles)
+  g.hip(0, 3.7, 0, 8.6, 8.6, 2.6, 0.95, GIWA, 0.12)
+  g.set(M.plain)
+  g.cyl(0, 6.2, 0, 0.12, 0.05, 0.6, 6, col(0.1, 0.1, 0.11))
+  return g.build()
+}
+
+/** iljumun: a temple's first gate, posts in one line under a deep, heavily bracketed roof */
+function iljumun() {
+  const g = new G()
+  g.set(M.stone)
+  for (const x of [-2.6, 2.6]) g.cyl(x, -0.4, 0, 0.55, 0.5, 0.8, 10, GRANITE)
+  g.set(M.wood, 1)
+  for (const x of [-2.6, 2.6]) g.cyl(x, 0.4, 0, 0.3, 0.28, 4.6, 12, col(0.5, 0.12, 0.08), false)
+  g.box(0, 4.6, 0, 6.6, 0.45, 0.45, col(0.5, 0.12, 0.08))
+  g.set(M.plain)
+  g.box(0, 5.0, 0, 7.4, 0.9, 1.6, DANCHEONG_GREEN)
+  g.box(0, 4.95, -0.82, 7.4, 0.16, 0.04, DANCHEONG_RED)
+  // the name board
+  g.box(0, 3.55, -0.3, 1.4, 0.9, 0.1, col(0.07, 0.07, 0.06))
+  g.set(M.tiles)
+  g.hip(0, 5.9, 0, 10.4, 4.6, 2.3, 0.9, GIWA, 0.5)
+  return g.build()
+}
+
+/** a three-storey granite pagoda on a two-step base */
+function stupa() {
+  const g = new G()
+  g.set(M.stone)
+  g.box(0, -0.6, 0, 4.4, 1.2, 4.4, GRANITE)
+  g.box(0, 0.6, 0, 3.4, 1.0, 3.4, GRANITE)
+  g.box(0, 1.6, 0, 3.7, 0.18, 3.7, GRANITE)
+  let y = 1.78
+  let s = 1.5
+  for (let k = 0; k < 3; k++) {
+    const h = k === 0 ? 1.5 : 0.7
+    g.box(0, y, 0, s, h, s, GRANITE)
+    y += h
+    g.box(0, y, 0, s * 2.05, 0.12, s * 2.05, GRANITE)
+    g.box(0, y + 0.12, 0, s * 1.75, 0.16, s * 1.75, GRANITE)
+    g.box(0, y + 0.28, 0, s * 1.3, 0.12, s * 1.3, GRANITE)
+    y += 0.4
+    s *= 0.86
+  }
+  g.cyl(0, y, 0, 0.14, 0.1, 1.5, 8, col(0.4, 0.39, 0.36))
+  return g.build()
+}
+
+/** a country house: plain walls, a porch, and a painted metal roof (the instance colour) */
+function tinHouse() {
+  const g = new G()
+  g.set(M.stone)
+  g.box(0, -1, 0, 11.2, 1.4, 7.6, CONCRETE)
+  g.set(M.plaster)
+  g.box(0, 0.4, 0, 10.6, 2.9, 7, col(0.86, 0.84, 0.78))
+  g.set(M.plain)
+  for (const x of [-3.2, 0.6, 3.6]) g.box(x, 1.2, -3.53, 1.8, 1.3, 0.06, col(0.16, 0.2, 0.22))
+  g.box(-1.4, 0.4, -3.53, 1.0, 2.1, 0.06, col(0.3, 0.26, 0.2))
+  g.set(M.metal)
+  g.box(-0.4, 3.0, -4.3, 4.8, 0.1, 1.7, col(0.6, 0.62, 0.62))
+  g.set(M.metal, 1)
+  g.gable(0, 3.3, 0, 11.8, 8.4, 1.9, col(0.9, 0.9, 0.9), col(0.86, 0.84, 0.78))
+  return g.build()
+}
+
+/** a plastic greenhouse tunnel, 30 m long */
+function vinyl() {
+  const g = new G()
+  const L = 30
+  const R = 2.9
+  const n = 9
+  const film = col(0.82, 0.85, 0.83)
+  g.set(M.plain)
+  for (let i = 0; i < n; i++) {
+    const a0 = (i / n) * Math.PI
+    const a1 = ((i + 1) / n) * Math.PI
+    const p0 = [Math.cos(a0) * R, Math.sin(a0) * R * 1.05]
+    const p1 = [Math.cos(a1) * R, Math.sin(a1) * R * 1.05]
+    g.quad([[p0[0], p0[1], L / 2], [p1[0], p1[1], L / 2], [p1[0], p1[1], -L / 2], [p0[0], p0[1], -L / 2]], film)
+  }
+  // ends
+  for (const e of [-1, 1]) {
+    const z = (e * L) / 2
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * Math.PI
+      const a1 = ((i + 1) / n) * Math.PI
+      const q0 = [Math.cos(a0) * R, z, Math.sin(a0) * R * 1.05]
+      const q1 = [Math.cos(a1) * R, z, Math.sin(a1) * R * 1.05]
+      if (e < 0) g.quad([[q0[0], q0[2], z], [q0[0], 0, z], [q1[0], 0, z], [q1[0], q1[2], z]], col(0.74, 0.77, 0.76))
+      else g.quad([[q1[0], q1[2], z], [q1[0], 0, z], [q0[0], 0, z], [q0[0], q0[2], z]], col(0.74, 0.77, 0.76))
+    }
+  }
+  // hoops
+  g.set(M.metal)
+  for (let k = 0; k <= 10; k++) {
+    const z = -L / 2 + (k * L) / 10
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * Math.PI
+      const a1 = ((i + 1) / n) * Math.PI
+      g.beam([Math.cos(a0) * (R + 0.03), Math.sin(a0) * (R + 0.03) * 1.05, z], [Math.cos(a1) * (R + 0.03), Math.sin(a1) * (R + 0.03) * 1.05, z], 0.06, col(0.5, 0.52, 0.52))
+    }
+  }
+  return g.build()
+}
+
+/** jangdokdae: a stone platform crowded with glazed crocks of soy sauce, chilli paste and kimchi */
+function pots() {
+  const g = new G()
+  g.set(M.stone)
+  g.box(0, -0.5, 0, 4.2, 0.85, 2.6, GRANITE)
+  let k = 0
+  for (const z of [-0.75, 0.45]) for (let i = 0; i < 4; i++) {
+    const x = -1.5 + i + (z > 0 ? 0.35 : 0)
+    const s = 0.75 + 0.25 * ((k * 37) % 7) / 7
+    k++
+    g.set(M.plain, 1)
+    const n = 10
+    const prof = [[0.22, 0], [0.38, 0.18], [0.44, 0.42], [0.4, 0.66], [0.26, 0.8]]
+    for (let j = 0; j < prof.length - 1; j++) g.cyl(x, 0.35 + prof[j][1] * s, z, prof[j][0] * s, prof[j + 1][0] * s, (prof[j + 1][1] - prof[j][1]) * s, n, ONGGI, false)
+    g.cyl(x, 0.35 + 0.8 * s, z, 0.3 * s, 0.08 * s, 0.1 * s, n, ONGGI, true)
+  }
+  return g.build()
+}
+
+/** the big painted block number high on the end of an apartment tower, a 1 m square scaled by the instance */
+function aptNo() {
+  const g = new G()
+  g.set(M.sign)
+  g.quad([[0.5, -0.5, 0], [-0.5, -0.5, 0], [-0.5, 0.5, 0], [0.5, 0.5, 0]], WHITE, [[0, 0], [1, 0], [1, 1], [0, 1]])
+  return g.build()
+}
+
 export function buildProps(): THREE.BufferGeometry[] {
   const g: THREE.BufferGeometry[] = new Array(PROPS)
   g[PROP.toriiS] = torii(3.4, 3.8, 0.2)
@@ -701,6 +912,17 @@ export function buildProps(): THREE.BufferGeometry[] {
   g[PROP.wall] = wall()
   g[PROP.kura] = kura()
   g[PROP.kyotoLamp] = kyotoLamp()
+  g[PROP.hanok] = hanok(false)
+  g[PROP.hall] = hanok(true)
+  g[PROP.dolwall] = dolwall()
+  g[PROP.pavilion] = pavilion()
+  g[PROP.iljumun] = iljumun()
+  g[PROP.stupa] = stupa()
+  g[PROP.tinHouse] = tinHouse()
+  g[PROP.vinyl] = vinyl()
+  g[PROP.pots] = pots()
+  g[PROP.apt] = block(M.flats)
+  g[PROP.aptNo] = aptNo()
   return g
 }
 
@@ -741,4 +963,13 @@ export const SOLID: Partial<Record<number, number[][]>> = {
   [PROP.pagoda]: [[0, 0, 4.4]],
   [PROP.gate]: [[-4, 0, 3], [4, 0, 3], [0, 0, 2]],
   [PROP.wall]: [[-3.5, 0, 0.8], [0, 0, 0.8], [3.5, 0, 0.8]],
+  [PROP.hanok]: [[-3.5, 0, 4], [3.5, 0, 4]],
+  [PROP.hall]: [[-3.5, 0, 4], [3.5, 0, 4]],
+  [PROP.dolwall]: [[-3.5, 0, 0.6], [0, 0, 0.6], [3.5, 0, 0.6]],
+  [PROP.pavilion]: [[0, 0, 3.4]],
+  [PROP.iljumun]: [[-2.6, 0, 0.6], [2.6, 0, 0.6]],
+  [PROP.stupa]: [[0, 0, 2.4]],
+  [PROP.tinHouse]: [[-2.8, 0, 3.8], [2.8, 0, 3.8]],
+  [PROP.vinyl]: [[0, -12, 3], [0, -6, 3], [0, 0, 3], [0, 6, 3], [0, 12, 3]],
+  [PROP.pots]: [[0, 0, 2]],
 }

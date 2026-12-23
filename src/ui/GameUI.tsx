@@ -143,7 +143,7 @@ function PlacesPanel() {
   return (
     <section className={`tray tray-places tray-places-${COUNTRY_BIOMES[tab].length}`} aria-label="Go to">
       <div className="places-head">
-        <div className="tabs" role="tablist" aria-label="Country">
+        <div className="country-tabs" role="tablist" aria-label="Country">
           {COUNTRIES.map((c) => (
             <button key={c} type="button" role="tab" aria-selected={tab === c} onClick={() => setTab(c)}>
               {COUNTRY_LABEL[c]}

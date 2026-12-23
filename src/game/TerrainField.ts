@@ -1,4 +1,4 @@
-import { BIOMES, BIOME_BLEND, BIOME_LENGTH, BIOME_SHAPE, ROUTES, type Biome, type Country, type Season } from '../config/biomes'
+import { BIOMES, BIOME_BLEND, BIOME_LENGTH, BIOME_SHAPE, ROUTES, SLOT, placeOf, type Country, type Place, type Season } from '../config/biomes'
 import { Noise, clamp, hash2, lerp, sstep } from '../core/noise'
 import { J } from './kinds'
 import { Planner } from './plan'
@@ -6,7 +6,6 @@ import { RoadPath, SHOULDER, type RoadHit } from './RoadPath'
 
 export { J }
 
-const SHAPES = BIOMES.map((b) => BIOME_SHAPE[b])
 const N = BIOMES.length
 
 export type BarrierKind = 'none' | 'wall' | 'fence' | 'rail' | 'bamboo' | 'curb'
@@ -34,11 +33,23 @@ export class TerrainField {
   private readonly route: number[]
   /** true outside Farworld: switches on the extra rules for the other countries */
   readonly abroad: boolean
+  /** South Korea: Japan's rules with Korean buildings, plants and signs, driving on the right */
+  readonly korea: boolean
+  /** which side of the road you drive on: -1 left, 1 right */
+  readonly drive: -1 | 1
+  /** the shape of the land for each slot of the weights array, in this country */
+  private readonly shapes: (typeof BIOME_SHAPE)[Place][]
+  /** the place each slot stands for, in this country */
+  readonly places: Place[]
 
   constructor(readonly seed: number, readonly country: Country = 'farworld', readonly season: Season = 'spring') {
     this.noise = new Noise(seed)
-    this.route = ROUTES[country].map((b) => BIOMES.indexOf(b))
+    this.route = ROUTES[country].map((b) => BIOMES.indexOf(SLOT[b]))
     this.abroad = country !== 'farworld'
+    this.korea = country === 'korea'
+    this.drive = this.korea ? 1 : -1
+    this.places = BIOMES.map((b) => placeOf(country, b))
+    this.shapes = this.places.map((b) => BIOME_SHAPE[b])
     this.path = new RoadPath(this, this.noise)
   }
 
@@ -74,8 +85,8 @@ export class TerrainField {
     let bend = 0
     let length = 0
     for (let b = 0; b < N; b++) {
-      bend += this.tmp[b] * SHAPES[b].bend
-      length += this.tmp[b] * SHAPES[b].bendLength
+      bend += this.tmp[b] * this.shapes[b].bend
+      length += this.tmp[b] * this.shapes[b].bendLength
     }
     return { bend, length }
   }
@@ -85,11 +96,11 @@ export class TerrainField {
     return out
   }
 
-  dominantBiome(x: number, z: number): Biome {
+  dominantBiome(x: number, z: number): Place {
     const w = this.biomeAt(x, z, this.tmp)
     let m = 0
     for (let b = 1; b < N; b++) if (w[b] > w[m]) m = b
-    return BIOMES[m]
+    return this.places[m]
   }
 
   /** Ground height before the road is cut into it. */
@@ -106,7 +117,7 @@ export class TerrainField {
     for (let b = 0; b < N; b++) {
       const wb = w[b]
       if (wb < 0.002) continue
-      const s = SHAPES[b]
+      const s = this.shapes[b]
       let v = s.base + fall * s.tilt
       for (let k = 0; k < s.hills.length; k++) {
         const L = s.hills[k][1]
@@ -145,7 +156,8 @@ export class TerrainField {
     }
     if (ad > 1200) {
       const r = 1 - Math.abs(n.fbm(x / 1900 + 3, z / 1900, 3))
-      if (this.abroad) h += sstep(1200, 3400, ad) * (r * r * 250 - 20) * (1 - 0.92 * w[J.tokyo])
+      // Tokyo's plain runs to the horizon; Seoul sits in a ring of mountains
+      if (this.abroad) h += sstep(1200, 3400, ad) * (r * r * 250 - 20) * (1 - (this.korea ? 0.3 : 0.92) * w[J.tokyo])
       else h += sstep(1200, 3400, ad) * (r * r * 250 - 20)
     }
     // rice terraces step down the valley sides
@@ -232,6 +244,12 @@ export class TerrainField {
     const w = this.w
     if (w[J.tokyo] > 0.45 || w[J.kyoto] > 0.5) return 'curb'
     if (drop > 5) return 'rail'
+    // Korea: guard rails on the bends and the mountains, low stone walls elsewhere, no bamboo fences
+    if (this.korea) {
+      if (w[J.fuji] > 0.5) return r < 0.55 || bend > 0.006 ? 'rail' : r < 0.7 ? 'wall' : 'none'
+      if (w[J.sakura] > 0.5) return r < 0.3 ? 'wall' : r < 0.5 ? 'rail' : 'none'
+      return r < 0.3 ? 'rail' : r < 0.4 ? 'wall' : 'none'
+    }
     if (w[J.bamboo] > 0.5) return r < 0.62 ? 'bamboo' : r < 0.78 ? 'wall' : 'none'
     if (w[J.sakura] > 0.5) return r < 0.22 ? 'wall' : r < 0.36 ? 'bamboo' : 'none'
     if (w[J.fuji] > 0.5) return r < 0.25 || bend > 0.007 ? 'rail' : r < 0.4 ? 'wall' : 'none'
@@ -241,18 +259,18 @@ export class TerrainField {
   private barrierCache = new Map<number, BarrierKind>()
 
   /** The next change of biome after forward progress p. */
-  nextChange(p: number): { biome: Biome; at: number } {
+  nextChange(p: number): { biome: Place; at: number } {
     const R = this.route.length
     const k = Math.max(0, Math.floor(p / BIOME_LENGTH))
     const here = this.route[k % R]
     let j = k + 1
     while (this.route[j % R] === here) j++
-    return { biome: BIOMES[this.route[j % R]], at: j * BIOME_LENGTH }
+    return { biome: this.places[this.route[j % R]], at: j * BIOME_LENGTH }
   }
 
   /** Nearest start of the given biome ahead of forward progress p (clear of the blend zone). */
-  nextBiomeProgress(p: number, biome: Biome): number {
-    const want = BIOMES.indexOf(biome)
+  nextBiomeProgress(p: number, biome: Place): number {
+    const want = BIOMES.indexOf(SLOT[biome])
     const k0 = Math.floor(p / BIOME_LENGTH)
     for (let k = k0 + 1; k < k0 + 1 + this.route.length * 2; k++) {
       if (this.route[((k % this.route.length) + this.route.length) % this.route.length] === want) return k * BIOME_LENGTH + BIOME_BLEND * 0.6

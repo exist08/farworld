@@ -18,6 +18,7 @@ export class EnvironmentManager {
   readonly structures: Structures
   /** the car's place along the road, for streaming what lines it */
   roadIndex = 0
+  private signs: THREE.Texture[]
 
   constructor(public field: TerrainField, worker: WorldWorker, renderer: THREE.WebGLRenderer, t: GameTextures) {
     this.terrain = new TerrainGenerator(worker)
@@ -25,6 +26,8 @@ export class EnvironmentManager {
     this.grass = new Grass(worker, t)
     this.water = new Water(t.water)
     this.structures = new Structures(worker, t.signs)
+    this.signs = [t.signs, t.signsKo]
+    this.structures.setSigns(this.signs[field.korea ? 1 : 0])
     this.structures.enabled = field.abroad
     this.group.add(this.terrain.group, this.water.mesh, this.vegetation.group, this.grass.mesh, this.structures.group)
   }
@@ -45,6 +48,7 @@ export class EnvironmentManager {
     this.vegetation.rebind(worker)
     this.grass.rebind(worker)
     this.structures.rebind(worker)
+    this.structures.setSigns(this.signs[field.korea ? 1 : 0])
     this.structures.enabled = field.abroad
   }
 

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { BIOME_LABEL, COUNTRY_LABEL, SEASON_LABEL, type Biome, type Country, type Season } from '../config/biomes'
+import { BIOME_LABEL, COUNTRY_LABEL, SEASON_LABEL, type Place, type Country, type Season } from '../config/biomes'
 import { CARS, CAR_IDS, type CarId } from '../config/cars'
 import { PRESETS, SHADOW_PRESETS } from '../config/quality'
 import { clamp } from '../core/noise'
@@ -269,8 +269,9 @@ export class GameEngine {
   }
 
   private soundTimer = 0
-  private sounds = { warbler: 0, cicada: 0, frogs: 0, city: 0, water: 0, bell: 0, chime: 0 }
+  private sounds = { warbler: 0, magpie: 0, cicada: 0, frogs: 0, city: 0, water: 0, bell: 0, chime: 0, deep: 0 }
   /** what you would hear here in Japan, worked out a few times a second */
+  /** Japan's and South Korea's sounds, from what is around the car */
   private japanSounds(b: Float64Array, night: number, rain: number) {
     const s = this.sounds
     this.soundTimer -= 1
@@ -280,7 +281,10 @@ export class GameEngine {
     const c = this.car
     const season = f.season
     const country = b[J.sakura] + b[J.satoyama] + b[J.bamboo] + b[J.fuji] + 0.5 * b[J.kyoto]
-    s.warbler = season === 'spring' || season === 'summer' ? country * (1 - night) : 0
+    // Japan's spring bird is the bush warbler; Korea's everyday bird is the magpie, all year
+    s.warbler = !f.korea && (season === 'spring' || season === 'summer') ? country * (1 - night) : 0
+    s.magpie = f.korea ? (country + 0.3 * b[J.tokyo]) * (1 - night) : 0
+    s.deep = f.korea ? 1 : 0
     s.cicada = season === 'summer' ? (country + 0.4 * b[J.tokyo]) * (1 - 0.85 * night) * (1 - rain) : 0
     s.frogs = (season === 'spring' || season === 'summer') && night > 0.5 ? b[J.satoyama] : 0
     s.city = b[J.tokyo]
@@ -306,7 +310,7 @@ export class GameEngine {
    * Go to another country, season or place. A new country is a new road; a new season in the same country keeps
    * the road and the car where they are. Car, speed, weather and distance carry over.
    */
-  async go(country: Country, season: Season, biome?: Biome) {
+  async go(country: Country, season: Season, biome?: Place) {
     const g = useGame.getState()
     if (g.travelling || !this.ready) return
     if (country === this.field.country && season === this.field.season) {
@@ -349,7 +353,7 @@ export class GameEngine {
   }
 
   /** Jump ahead to the next stretch of a biome. Speed, car, weather and distance all carry over. */
-  async travel(biome: Biome) {
+  async travel(biome: Place) {
     const g = useGame.getState()
     if (g.travelling || !this.ready) return
     g.set({ travelling: BIOME_LABEL[biome], panel: null })
@@ -471,12 +475,14 @@ export class GameEngine {
     const s = this.weather.state
     if (!f.abroad) {
       SKY.uFuji.value = 0
+      SKY.uTower.value = 0
       this.petals.amount = 0
       this.petals.update(dt, cam, s.wind, 1)
       return
     }
     const w = f.biomeAt(cam.x, cam.z, this.wHere)
-    SKY.uFuji.value = clamp(w[J.fuji] + 0.85 * w[J.sakura] + 0.7 * w[J.satoyama] + 0.25 * w[J.bamboo] + 0.12 * w[J.tokyo] + 0.05 * w[J.kyoto], 0, 1)
+    SKY.uFuji.value = f.korea ? 0 : clamp(w[J.fuji] + 0.85 * w[J.sakura] + 0.7 * w[J.satoyama] + 0.25 * w[J.bamboo] + 0.12 * w[J.tokyo] + 0.05 * w[J.kyoto], 0, 1)
+    SKY.uTower.value = f.korea ? clamp(w[J.sakura] + 0.8 * w[J.tokyo], 0, 1) : 0
     SKY.uFujiCap.value = { spring: 0.44, summer: 0.8, autumn: 0.62, winter: 0.26 }[f.season]
     let a = 0
     if (f.season === 'spring') {

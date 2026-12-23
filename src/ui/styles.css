@@ -100,9 +100,10 @@ kbd { font: inherit; }
 .tray-weather button[aria-pressed='true'] { background: var(--route); color: var(--pine); font-weight: 700; }
 .tray-places { grid-template-columns: 1fr; gap: 10px; }
 .places-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-.tabs, .seasons { display: flex; gap: 4px; }
-.tabs button, .seasons button { min-height: 36px; padding: 3px 14px 0; border-radius: 8px; font-weight: 600; }
-.tabs button[aria-selected='true'] { background: rgb(244 242 232 / 0.16); box-shadow: inset 0 -3px 0 var(--route); }
+.country-tabs, .seasons { display: flex; gap: 4px; }
+.country-tabs button, .seasons button { min-height: 36px; padding: 3px 14px 0; border-radius: 8px; font-weight: 600; }
+.country-tabs button { font-size: 17px; color: var(--soft); }
+.country-tabs button[aria-selected='true'] { background: rgb(244 242 232 / 0.16); color: var(--paint); }
 .seasons button { font-size: 15px; color: var(--soft); }
 .seasons button[aria-pressed='true'] { background: var(--route); color: var(--pine); font-weight: 700; }
 .places-grid { display: grid; grid-template-columns: repeat(5, 150px); gap: 8px; }
@@ -122,7 +123,7 @@ kbd { font: inherit; }
 @media (hover: hover) {
   .tray-weather button:not([aria-pressed='true']):hover, .car-card:not([data-on='true']):hover { background: rgb(244 242 232 / 0.12); }
   .place:not([data-on='true']):hover { background: rgb(244 242 232 / 0.12); }
-  .tabs button[aria-selected='false']:hover, .seasons button[aria-pressed='false']:hover { background: rgb(244 242 232 / 0.1); }
+  .country-tabs button[aria-selected='false']:hover, .seasons button[aria-pressed='false']:hover { background: rgb(244 242 232 / 0.1); }
 }
 
 .notice { position: absolute; top: 26%; left: 50%; transform: translate(-50%, -6px); padding: 9px 18px 7px; border-radius: 10px; background: var(--glass); font-size: 17px; font-weight: 600; text-align: center; opacity: 0; transition: opacity 0.3s, transform 0.3s var(--ease); }
@@ -225,7 +226,7 @@ input[type='checkbox']:checked::before { transform: translateX(22px); background
   .car-card h3 { margin-bottom: 7px; font-size: 16px; }
   .places-grid, .tray-places-6 .places-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 52vh; overflow-y: auto; }
   .place-about { display: none; }
-  .seasons button, .tabs button { padding: 3px 10px 0; }
+  .seasons button, .country-tabs button { padding: 3px 10px 0; }
   .tray-weather { grid-template-columns: repeat(3, 1fr); width: calc(100vw - 24px); }
   .sign { min-width: 0; padding: 11px 15px 7px; }
   .sign-here { font-size: 17px; }

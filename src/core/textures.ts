@@ -17,6 +17,8 @@ export interface GameTextures {
   blossom: THREE.Texture
   /** shop signs, road signs and the like, in Japanese */
   signs: THREE.Texture
+  /** the same set of signs in Korean, laid out identically */
+  signsKo: THREE.Texture
 }
 
 async function image(name: string): Promise<HTMLImageElement> {
@@ -150,7 +152,7 @@ function noiseTexture() {
 export async function loadTextures(onProgress: (f: number) => void): Promise<GameTextures> {
   const names = [
     'ground_grass', 'ground_rock', 'ground_sand', 'ground_litter',
-    'road_albedo', 'road_normal', 'wall_albedo', 'wall_normal', 'bark', 'foliage', 'grass', 'blossom', 'signs_ja',
+    'road_albedo', 'road_normal', 'wall_albedo', 'wall_normal', 'bark', 'foliage', 'grass', 'blossom', 'signs_ja', 'signs_ko',
   ]
   let done = 0
   const im = await Promise.all(
@@ -174,5 +176,6 @@ export async function loadTextures(onProgress: (f: number) => void): Promise<Gam
     water: n.water,
     blossom: tex(im[11], false, false, 4),
     signs: tex(im[12], true, false, 8),
+    signsKo: tex(im[13], true, false, 8),
   }
 }

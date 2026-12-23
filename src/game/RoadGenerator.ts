@@ -64,6 +64,11 @@ function roadMaterial(t: GameTextures) {
             // Japan: one yellow centre line where you may not overtake, white dashes where you may
             float solidJ = band(lat, 0., .075, fw) * vR.z;
             paint = max(band(al, 3.40, .06, fw), band(lat, 0., .062, fw) * dash * (1. - vR.z));
+            if (vJ.w > .5) {
+              // Korea: a double yellow line down the middle all the way
+              solidJ = band(al, .14, .06, fw);
+              paint = band(al, 3.40, .06, fw);
+            }
             c = mix(c, vec3(.62, .44, .06) * (.8 + .35 * a1), solidJ * wear * .95);
             if (vJ.x > 1.5 && vJ.x < 2.5) {
               // Kyoto: granite setts, no paint
@@ -82,7 +87,7 @@ function roadMaterial(t: GameTextures) {
               c *= .8;
               float zd = abs(vJ.z);
               float zebra = step(zd, 2.1) * step(.5, fract((lat + .225) / .9)) * step(al, 3.3);
-              float stopLine = band(zd, 3.6, .16, fv) * step(al, 3.3) * step(0., -lat * sign(vJ.z));
+              float stopLine = band(zd, 3.6, .16, fv) * step(al, 3.3) * step(0., (vJ.w > .5 ? lat : -lat) * sign(vJ.z));
               paint = max(paint * step(2.5, zd), max(zebra, stopLine));
             }
           }
@@ -318,6 +323,7 @@ export class RoadGenerator {
       const bw = this.field.biomeAt(path.x[i], path.z[i])
       const dry = bw[4]
       let style = 0
+      const korea = this.field.korea ? 1 : 0
       let petals = 0
       let cross = 99
       if (abroad) {
@@ -351,7 +357,7 @@ export class RoadGenerator {
         RJ[v * 4] = style
         RJ[v * 4 + 1] = petals
         RJ[v * 4 + 2] = cross
-        RJ[v * 4 + 3] = 0
+        RJ[v * 4 + 3] = korea
       }
     }
     for (const a of Object.values(g.attributes)) (a as THREE.BufferAttribute).needsUpdate = true

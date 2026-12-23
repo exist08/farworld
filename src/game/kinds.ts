@@ -27,6 +27,8 @@ export const PROP = {
   vending: 10, pole: 11, wire: 12, lamp: 13, guide: 14, sign: 15, track: 16, signal: 17, deck: 18,
   shop: 19, tower: 20, flats: 21, konbini: 22, neonV: 23, neonH: 24, screen: 25, chochin: 26, street: 27, wall: 28, kura: 29,
   kyotoLamp: 30,
+  // South Korea
+  hanok: 31, dolwall: 32, pavilion: 33, iljumun: 34, stupa: 35, tinHouse: 36, vinyl: 37, pots: 38, apt: 39, aptNo: 40, hall: 41,
 } as const
 export const PROPS = Object.keys(PROP).length
 /** Floats per prop record: kind, x, y, z, rotation, sx, sy, sz, r, g, b, variant */

@@ -28,13 +28,17 @@ const BASE: [number, number, number, number][] = [
   [0x6f7854, 0x8a8a6c, 0x5f6a46, 0x8a8884], // tokyo
   [0x6a8a3a, 0x8ea252, 0x557a36, 0x7a7568], // satoyama
 ]
-const GROUND: Ground[][] = BASE.map((g) =>
+/** Korea's mountains are granite, not volcanic */
+const BASE_K = BASE.map((g, i) => (i === 1 ? ([0x5f7a36, 0x7f8c48, 0x4c6630, 0x9c978c] as [number, number, number, number]) : g))
+const ground = (base: [number, number, number, number][]): Ground[][] => base.map((g) =>
   [0, 1, 2, 3].map((s) => {
     const [t, k] = SHIFT[s]
     const sh = (h: number) => mix3(hex(h), t, k, [0, 0, 0])
     return { a: sh(g[0]), b: sh(g[1]), c: sh(g[2]), rock: hex(g[3]) }
   }),
 )
+const GROUND = ground(BASE)
+const GROUND_K = ground(BASE_K)
 const PADDY: RGB[][] = [
   [hex(0x8b9ea3), hex(0x93ad57), hex(0x7a6a50)],
   [hex(0x5b972c), hex(0x67a133), hex(0x4f8a28)],
@@ -59,7 +63,11 @@ export function treeDensityJ(f: TerrainField, x: number, z: number, h: number, s
   let d = 0
   if (w[J.sakura] > 0.01) d += w[J.sakura] * (0.0025 + 0.013 * sstep(0.2, 0.5, n.fbm(x / 380, z / 380, 2)))
   // open meadows by the road so the mountain shows, woods further back
-  if (w[J.fuji] > 0.01) d += w[J.fuji] * (0.0006 + 0.013 * sstep(0.22, 0.5, n.fbm(x / 420 + 3, z / 420, 2))) * (1 - sstep(140, 200, h)) * (0.25 + 0.75 * sstep(50, 140, dist))
+  if (w[J.fuji] > 0.01) {
+    // Korea's mountains are wooded to the top, right down to the road
+    if (f.korea) d += w[J.fuji] * (0.006 + 0.014 * sstep(-0.2, 0.3, n.fbm(x / 420 + 3, z / 420, 2)))
+    else d += w[J.fuji] * (0.0006 + 0.013 * sstep(0.22, 0.5, n.fbm(x / 420 + 3, z / 420, 2))) * (1 - sstep(140, 200, h)) * (0.25 + 0.75 * sstep(50, 140, dist))
+  }
   if (w[J.bamboo] > 0.01) d += w[J.bamboo] * 0.019 * (0.6 + 0.4 * sstep(-0.5, 0, n.fbm(x / 300, z / 300, 2)))
   if (w[J.kyoto] > 0.01) d += w[J.kyoto] * 0.014 * sstep(-0.1, 0.3, n.fbm(x / 300 + 5, z / 300, 2)) * sstep(110, 240, dist)
   if (w[J.tokyo] > 0.01) d += w[J.tokyo] * 0.008 * sstep(0.42, 0.58, n.fbm(x / 500, z / 500, 2)) * sstep(260, 520, dist)
@@ -94,7 +102,7 @@ export function shadeJ(f: TerrainField, x: number, z: number, h: number, slope: 
   for (let b: number = J.sakura; b <= J.satoyama; b++) {
     const wb = w[b]
     if (wb < 0.01) continue
-    const g = GROUND[b - J.sakura][S]
+    const g = (f.korea ? GROUND_K : GROUND)[b - J.sakura][S]
     mix3(g.a, g.b, t1, ca)
     mix3(ca, g.c, t2 * 0.6, ca)
     if (b === J.satoyama || b === J.fuji || b === J.sakura) {
@@ -142,7 +150,8 @@ export function shadeJ(f: TerrainField, x: number, z: number, h: number, slope: 
     const p = w[J.sakura] * sstep(4.9, 6.2, dist) * (1 - sstep(10, 19, dist + 4 * n2)) * clamp(0.55 + 0.7 * n3, 0, 1)
     mix3(r, PETALS, p * 0.55, r)
   }
-  const cap = w[J.fuji] * sstep(165, 215, h + 22 * n1) * (1 - sstep(0.8, 1.15, slope))
+  // snow high on Fuji's slopes; on Korea's mountains only in winter
+  const cap = w[J.fuji] * sstep(165, 215, h + 22 * n1) * (1 - sstep(0.8, 1.15, slope)) * (f.korea ? (S === 3 ? 1 : 0) : 1)
   mix3([rc0, rc1, rc2], SNOWCAP, cap, ca)
   if (cap > 0) {
     mix3(r, SNOWCAP, cap, r)
@@ -210,7 +219,22 @@ function seasonal(sp: Species, S: number, r: number): { kind: number; pal: RGB[]
 }
 
 /** Which species grows wild at a point in a place */
-function wild(place: number, r: number, patch: number, dist: number): Species {
+function wild(place: number, r: number, patch: number, dist: number, korea = false): Species {
+  if (korea)
+    switch (place) {
+      case J.sakura:
+        return r < 0.5 ? 'sakura' : r < 0.72 ? 'pine' : r < 0.92 ? 'broad' : 'momiji'
+      case J.fuji:
+        // red pines on the ridges, oaks and maples in the valleys
+        return r < 0.45 ? 'pine' : r < 0.72 ? 'broad' : r < 0.94 ? 'momiji' : 'cedar'
+      case J.kyoto:
+        return r < 0.35 ? 'pine' : r < 0.62 ? 'broad' : r < 0.82 ? 'momiji' : 'ginkgo'
+      case J.tokyo:
+        return r < 0.6 ? 'ginkgo' : r < 0.8 ? 'sakura' : 'broad'
+      default:
+        if (patch > 0.6) return 'bamboo'
+        return r < 0.34 ? 'pine' : r < 0.72 ? 'broad' : r < 0.86 ? 'sakura' : 'momiji'
+    }
   switch (place) {
     case J.sakura:
       return r < 0.5 ? 'sakura' : r < 0.72 ? 'cedar' : r < 0.9 ? 'broad' : 'pine'
@@ -270,7 +294,9 @@ export function buildVegetationJ(f: TerrainField, cx: number, cz: number): Float
           if (!lot.gap) continue
           f.path.at((lot.s + lot.w / 2) / DS, (11 + 2 * lot.seed) * side, pos)
           if (!inCell(pos.x, pos.z)) continue
-          const sp: Species = lot.seed < 0.045 ? 'pine' : lot.seed < 0.09 ? 'momiji' : 'shidare'
+          const sp: Species = f.korea
+            ? lot.seed < 0.04 ? 'pine' : lot.seed < 0.075 ? 'broad' : 'momiji'
+            : lot.seed < 0.045 ? 'pine' : lot.seed < 0.09 ? 'momiji' : 'shidare'
           tree(sp, pos.x, pos.z, 0.85 + 0.3 * lot.seed * 7, lot.seed * 90, Math.floor(lot.s * 7) + side, 0.02)
         }
       }
@@ -282,7 +308,8 @@ export function buildVegetationJ(f: TerrainField, cx: number, cz: number): Float
             f.path.at(i + q * 0.5, (6.1 + 0.25 * hash2(i, q, 52)) * side, pos)
             if (!inCell(pos.x, pos.z)) continue
             f.surface(pos.x, pos.z, 2, s)
-            const pal = S === 0 && p.use === 'avenue' ? AZALEA : CLIPPED
+            // in Korea the spring hedges are forsythia, yellow under the cherries
+            const pal = S === 0 && p.use === 'avenue' ? (f.korea ? FORSYTHIA : AZALEA) : CLIPPED
             const c = pal[Math.floor(hash2(Math.floor(i / 6), side, 53) * pal.length * 0.999)]
             put(KIND.tsutsuji, pos.x, s.h - 0.05, pos.z, 0.9 + 0.2 * hash2(i, q, 54), hash2(i, q, 55) * 6.28, S === 3 ? mix3(c, DRY, 0.3, [0, 0, 0]) : c, 0.9, 0.4)
           }
@@ -306,7 +333,8 @@ export function buildVegetationJ(f: TerrainField, cx: number, cz: number): Float
           f.path.at(i, 6.4 * side, pos)
           if (!inCell(pos.x, pos.z)) continue
           if (cityStreetAt(f, i, side)) continue
-          tree(hash2(Math.floor(i / RUN), side, 48) < 0.55 ? 'ginkgo' : 'sakura', pos.x, pos.z, 0.6 + 0.12 * hash2(i, 1, 49), hash2(i, 2, 49) * 6.28, i * 2 + side, 0.05)
+          // Seoul's streets are lined with ginkgo
+          tree(hash2(Math.floor(i / RUN), side, 48) < (f.korea ? 0.85 : 0.55) ? 'ginkgo' : f.korea ? 'broad' : 'sakura', pos.x, pos.z, 0.6 + 0.12 * hash2(i, 1, 49), hash2(i, 2, 49) * 6.28, i * 2 + side, 0.05)
         }
       }
     }
@@ -350,7 +378,7 @@ export function buildVegetationJ(f: TerrainField, cx: number, cz: number): Float
       const w = f.biomeAt(x, z)
       const place = dominant(w)
       const patch = n.s2(x / 170, z / 170)
-      let sp = wild(place, hash2(gi, gj, 4), patch, dist)
+      let sp = wild(place, hash2(gi, gj, 4), patch, dist, f.korea)
       if (p.use === 'grove' && dist < 60) sp = hash2(gi, gj, 8) < 0.93 ? 'bamboo' : 'cedar'
       if (p.use === 'gates') sp = 'bamboo'
       if (p.use === 'shrine' && dist > 30) sp = hash2(gi, gj, 8) < 0.8 ? 'cedar' : 'broad'

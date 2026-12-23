@@ -39,6 +39,17 @@ set(PROP.kyotoLamp, 420, 320)
 set(PROP.track, 650, 300)
 set(PROP.toro, 380, 260)
 set(PROP.chochin, 300, 260)
+set(PROP.hanok, 1300, 500)
+set(PROP.hall, 1600, 40)
+set(PROP.dolwall, 800, 400)
+set(PROP.pavilion, 1200, 60)
+set(PROP.iljumun, 1100, 40)
+set(PROP.stupa, 1600, 40)
+set(PROP.tinHouse, 1300, 300)
+set(PROP.vinyl, 1100, 200)
+set(PROP.pots, 450, 120)
+set(PROP.apt, 3400, 500)
+set(PROP.aptNo, 2400, 500)
 set(PROP.vending, 320, 160)
 set(PROP.hokora, 300, 60)
 set(PROP.sign, 320, 40)
@@ -69,10 +80,10 @@ vec2 signUV(float v, vec2 uv){
   return vec2(.75 + (mod(c, 4.) + uv.x) * .0625, .75 + (floor(c / 4.) + uv.y) * .0625);
 }`
 
-function material(signs: THREE.Texture) {
+function material(signs: THREE.IUniform) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true })
   return patch(m, 'structure', {
-    uniforms: { uSigns: { value: signs }, uNight: U.uNight },
+    uniforms: { uSigns: signs, uNight: U.uNight },
     vdecl: `attribute vec2 aMat; attribute float aBend; attribute vec3 aTint; attribute float aVar; attribute vec2 aUv;
       varying vec2 vM; varying vec3 vLoc; varying vec3 vTintS; varying float vVar; varying vec3 vNo; varying vec2 vUv2; varying float vSeed;`,
     vert: [
@@ -320,6 +331,7 @@ export class Structures {
   private kinds: Kind[] = []
   private runs = new Map<number, Run>()
   private material: THREE.MeshLambertMaterial
+  private signUniform: THREE.IUniform
   private glow: THREE.Mesh
   private gPos: THREE.InstancedBufferAttribute
   private gCol: THREE.InstancedBufferAttribute
@@ -340,7 +352,8 @@ export class Structures {
 
   constructor(private worker: WorldWorker, signs: THREE.Texture) {
     this.group.name = 'structures'
-    this.material = material(signs)
+    this.signUniform = { value: signs }
+    this.material = material(this.signUniform)
     const geos = buildProps()
     for (let k = 0; k < PROPS; k++) {
       const g = geos[k]
@@ -391,6 +404,11 @@ export class Structures {
   rebind(worker: WorldWorker) {
     this.reset()
     this.worker = worker
+  }
+
+  /** Japan and South Korea share every model; only the writing on the signs changes */
+  setSigns(t: THREE.Texture) {
+    this.signUniform.value = t
   }
 
   /** Forget everything: the country or season changed. */

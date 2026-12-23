@@ -18,6 +18,9 @@ export interface AudioFrame {
   cockpit: boolean
   /** Japan's sounds, 0..1 each; Farworld leaves them out */
   warbler?: number
+  magpie?: number
+  /** 1 for Korea's bigger, deeper temple bells */
+  deep?: number
   cicada?: number
   frogs?: number
   city?: number
@@ -39,6 +42,7 @@ export class AudioManager {
   private engine: { src: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode; car: CarId } | null = null
   private loops!: Record<'wind' | 'road' | 'rain' | 'drops' | 'skid' | 'gravel' | 'breeze' | 'crickets' | 'city' | 'hum' | 'water' | 'cicada' | 'frogs', { gain: GainNode; filter: BiquadFilterNode }>
   private warble = 6
+  private chatter = 4
   private toll = 12
   private chimed = 0
   private settings: Settings | null = null
@@ -387,11 +391,17 @@ export class AudioManager {
         const w = (f.warbler ?? 0) * (1 - f.rain) * (1 - k * 0.5)
         if (w > 0.15) this.uguisu(w)
       }
+      this.chatter -= dt
+      if (this.chatter <= 0) {
+        this.chatter = 5 + Math.random() * 10
+        const w = (f.magpie ?? 0) * (1 - f.rain) * (1 - k * 0.5)
+        if (w > 0.15) this.magpie(w)
+      }
       this.toll -= dt
       if (this.toll <= 0) {
         this.toll = 9
         if ((f.bell ?? 0) > 0.5 && Math.random() < 0.5) {
-          this.temple()
+          this.temple(f.deep ?? 0)
           this.toll = 26 + Math.random() * 20
         }
       }
@@ -486,7 +496,7 @@ export class AudioManager {
   }
 
   /** a temple bell somewhere off in the trees: deep, slightly out-of-tune partials that hum for a long time */
-  private temple() {
+  private temple(deep = 0) {
     const c = this.ctx!
     const out = c.createGain()
     out.gain.value = 0.11
@@ -494,7 +504,8 @@ export class AudioManager {
     p.pan.value = Math.random() * 1.2 - 0.6
     out.connect(p).connect(this.worldBus)
     const t = c.currentTime + 0.05
-    const base = 96 + Math.random() * 12
+    // a Korean temple bell is bigger, lower, and beats slowly as it fades
+    const base = deep > 0.5 ? 62 + Math.random() * 6 : 96 + Math.random() * 12
     for (const [m, a, d] of [[1, 1, 9], [1.004, 0.8, 9], [2.02, 0.5, 6], [2.94, 0.34, 4], [4.16, 0.22, 2.6], [5.43, 0.14, 1.8]] as const) {
       const o = c.createOscillator()
       o.type = 'sine'
@@ -515,6 +526,50 @@ export class AudioManager {
       out.disconnect()
       p.disconnect()
     }, 10500)
+  }
+
+  /** a magpie's rattling chatter: a run of short, harsh, noisy calls */
+  private magpie(level: number) {
+    const c = this.ctx!
+    const pan = c.createStereoPanner()
+    pan.pan.value = Math.random() * 1.4 - 0.7
+    pan.connect(this.worldBus)
+    const n = 4 + Math.floor(Math.random() * 5)
+    const t0 = c.currentTime + 0.05
+    const gap = 0.12 + Math.random() * 0.04
+    for (let i = 0; i < n; i++) {
+      const s = c.createBufferSource()
+      s.buffer = this.noise
+      const f = c.createBiquadFilter()
+      f.type = 'bandpass'
+      f.frequency.value = 1500 + Math.random() * 400
+      f.Q.value = 3.5
+      const o = c.createOscillator()
+      o.type = 'square'
+      o.frequency.value = 900 + Math.random() * 120
+      const og = c.createGain()
+      og.gain.value = 0.25
+      const g = c.createGain()
+      const t = t0 + i * gap
+      g.gain.setValueAtTime(0, t)
+      g.gain.linearRampToValueAtTime(0.06 * level, t + 0.008)
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.075)
+      s.connect(f).connect(g)
+      o.connect(og).connect(f)
+      g.connect(pan)
+      s.start(t, Math.random() * 2)
+      s.stop(t + 0.09)
+      o.start(t)
+      o.stop(t + 0.09)
+      s.onended = () => {
+        s.disconnect()
+        o.disconnect()
+        og.disconnect()
+        f.disconnect()
+        g.disconnect()
+      }
+    }
+    setTimeout(() => pan.disconnect(), (n * gap + 0.5) * 1000)
   }
 
   /** the two-tone chirp of a pedestrian crossing signal */

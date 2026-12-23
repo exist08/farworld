@@ -80,7 +80,7 @@ export class VehicleController {
   /** Put the car in its lane at road sample i. */
   place(i: number, speed = 0) {
     const p = { x: 0, y: 0, z: 0, heading: 0 }
-    this.field.path.at(i, LANE_CENTRE, p)
+    this.field.path.at(i, LANE_CENTRE * -this.field.drive, p)
     this.x = p.x
     this.z = p.z
     this.heading = p.heading
@@ -88,7 +88,7 @@ export class VehicleController {
     this.slip = this.yawRate = this.steer = 0
     this.y = this.field.ground(p.x, p.z)
     this.vy = this.vPitch = this.vRoll = 0
-    this.lat = LANE_CENTRE
+    this.lat = LANE_CENTRE * -this.field.drive
     this.roadIndex = i
     this.settle()
   }
@@ -135,7 +135,7 @@ export class VehicleController {
 
   private drive(): DriveInput {
     const { path } = this.field
-    const steer = this.pursue(LANE_CENTRE)
+    const steer = this.pursue(LANE_CENTRE * -this.field.drive)
     // slow down for the tightest bend inside braking distance
     let limit = this.cruise * (1 - 0.18 * this.wet - 0.3 * this.snow)
     for (let d = 0; d < 110; d += 6) {

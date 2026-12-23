@@ -29,6 +29,9 @@ There are no laps, timers or opponents. The road, the hills, the lakes and every
 - **Japan, with its own endless road:** cherry blossom avenues, the lakes below Mount Fuji, bamboo forest, Kyoto's
   wooden streets, Tokyo's neon and the rice-paddy countryside. Pick spring, summer, autumn or winter and the trees,
   ground, petals and sounds change to match. Switching country or place fades across without restarting the drive.
+- **South Korea, driving on the right:** Seoul's neon streets and apartment towers, the countryside's tin-roofed
+  farmhouses and greenhouses, a cherry blossom road with forsythia and a hilltop tower, a hanok village of tiled roofs
+  and stone walls, and steep mountain roads through red pines and maples. Shop and road signs are in Hangul.
 - **Five cars, switched instantly.** The new car takes over at the same speed, in the same spot, mid-bend if you like.
 - **Six kinds of weather:** sunny, cloudy, rainy, foggy, snowy and night. Each fades into the next over four seconds, along with the light, the road surface, the grip and the sound.
 - **Three cameras:** chase, close and first person.
@@ -173,6 +176,7 @@ compresses the file.
 
 - The typeface is [Overpass](https://overpassfont.org), under the SIL Open Font License.
 - The Japanese shop and road signs are drawn with [Noto Sans CJK and Noto Serif CJK](https://github.com/notofonts/noto-cjk),
-  under the SIL Open Font License. The shop names are ordinary words and the convenience store is made up.
+  under the SIL Open Font License, and so are the Korean ones. The shop names are ordinary words; the convenience
+  stores and apartment numbers are made up.
 - The landscape, textures, buildings, icon and sounds were made for this project.
 - The code has no open-source licence yet, so please ask before reusing it.

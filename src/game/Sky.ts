@@ -18,6 +18,9 @@ export const SKY = {
   uFuji: { value: 0 },
   uFujiDir: { value: new THREE.Vector2(-0.18, -0.98).normalize() },
   uFujiCap: { value: 0.55 },
+  /** South Korea: a wooded hill on the horizon with a broadcast tower on top */
+  uTower: { value: 0 },
+  uTowerDir: { value: new THREE.Vector2(0.42, -0.91).normalize() },
 }
 
 const FRAG = /* glsl */ `
@@ -25,7 +28,7 @@ varying vec3 vDir;
 uniform sampler2D uNoise; uniform float uTime; uniform vec2 uCloudOff;
 uniform vec3 uTop; uniform float uCover; uniform float uSoft; uniform vec3 uCloudL; uniform vec3 uCloudD;
 uniform float uStars; uniform float uMoon; uniform float uDisc; uniform vec3 uDiscCol; uniform float uFlash; uniform vec3 uGroundCol;
-uniform float uFuji; uniform vec2 uFujiDir; uniform float uFujiCap;
+uniform float uFuji; uniform vec2 uFujiDir; uniform float uFujiCap; uniform float uTower; uniform vec2 uTowerDir;
 ${ATMOS}
 float h13(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 void main(){
@@ -50,6 +53,28 @@ void main(){
   c += uDiscCol * disc * uDisc * mix(9., 2.1 * crater, uMoon);
   c += uDiscCol * uDisc * (pow(max(s, 0.), 900.) * .9 + pow(max(s, 0.), 90.) * .10) * mix(1., .35, uMoon);
 #endif
+  if (uTower > .001 && d.y > -.05 && d.y < .17) {
+    vec2 hz = normalize(d.xz + 1e-5);
+    float da = atan(hz.x * uTowerDir.y - hz.y * uTowerDir.x, dot(hz, uTowerDir));
+    float ad = abs(da);
+    float hill = .07 * max(0., 1. - pow(ad / .26, 2.)) * (1. + .06 * sin(da * 41.)) + .004 * sin(da * 130.);
+    float edge = max(fwidth(d.y), 1e-4) * 1.2;
+    float mh = (1. - smoothstep(hill - edge, hill + edge, d.y)) * smoothstep(-.05, -.02, d.y) * step(ad, .26);
+    // the tower: a slim shaft, a wider deck near the top, a mast above
+    float top = .07;
+    float shaft = step(ad, .0026 + .0014 * (1. - smoothstep(top, top + .045, d.y))) * step(d.y, top + .056);
+    float deck = step(ad, .0068) * step(top + .038, d.y) * step(d.y, top + .05);
+    float mast = step(ad, .0008) * step(d.y, top + .088);
+    float mt = clamp(shaft + deck + mast, 0., 1.) * step(top - .01, d.y);
+    vec3 hillC = vec3(.07, .1, .07) * (uFogCol * .9 + uFogSun * .6);
+    hillC = mix(hillC, atmosColor(d), clamp(1. - exp(-uFogDen * 4000.), .74, .93));
+    vec3 towerC = mix(vec3(.8, .8, .79) * (uFogCol + uFogSun * .8), atmosColor(d), clamp(1. - exp(-uFogDen * 4000.), .45, .9));
+    towerC += vec3(1., .3, .2) * step(top + .08, d.y) * mast * uStars * 2.;
+    // the deck lights up at night
+    towerC += vec3(1., .85, .6) * deck * uStars * .8;
+    c = mix(c, hillC, mh * uTower);
+    c = mix(c, towerC, mt * uTower);
+  }
   // Mount Fuji, far away on the horizon: a concave cone with a flat top, snow streaming down its gullies
   if (uFuji > .001 && d.y > -.05 && d.y < .16) {
     vec2 hz = normalize(d.xz + 1e-5);
